@@ -1,0 +1,8 @@
+dist
+node_modules
+.git/
+Source/*.vsix
+# Built by Source/scripts/build-icons.mjs from @epic-tokens/eds-icons
+Source/resources/icons/dark/
+Source/resources/icons/light/
+Source/resources/icons/lore.png
