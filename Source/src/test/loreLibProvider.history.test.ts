@@ -140,7 +140,7 @@ describe("history", () => {
     // A personal branch shows its parent's history; branchCreate switches to it.
     await lore
       .branchCreate(
-        { repositoryPath: repo.root },
+        { repositoryPath: repo.root, offline: true },
         { branch: "main-personal", category: "personal" }
       )
       .waitAsync();

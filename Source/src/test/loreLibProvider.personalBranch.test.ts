@@ -28,7 +28,7 @@ describe("personal branch status", () => {
     const branch = `main-${Math.random().toString(36).slice(2, 10)}`;
     await lore
       .branchCreate(
-        { repositoryPath: repo.root },
+        { repositoryPath: repo.root, offline: true },
         { branch, category: "personal" }
       )
       .waitAsync();

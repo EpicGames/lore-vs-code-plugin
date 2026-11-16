@@ -23,7 +23,7 @@ describe("branch diff cache", () => {
     const branch = `main-${Math.random().toString(36).slice(2, 10)}`;
     await lore
       .branchCreate(
-        { repositoryPath: repo.root },
+        { repositoryPath: repo.root, offline: true },
         { branch, category: "personal" }
       )
       .waitAsync();
@@ -39,9 +39,10 @@ describe("branch diff cache", () => {
     await refresh(provider);
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     setLoreTuning({ branchDiffCacheTtlMs: DEFAULT_BRANCH_DIFF_CACHE_TTL_MS });
     provider.dispose();
+    await repo.dispose();
     vi.restoreAllMocks();
   });
 
