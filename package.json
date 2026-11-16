@@ -12,6 +12,6 @@
     "build": "pnpm run test && pnpm licenses:check && pnpm run package"
   },
   "devDependencies": {
-    "@vscode/vsce": "^3.9.2"
+    "@vscode/vsce": "^4.1.0"
   }
 }
