@@ -1,0 +1,3 @@
+# Check text files out with LF line endings on every platform, as Prettier requires and as
+# `pnpm licenses:check` expects when it compares Source/THIRD_PARTY_LICENSES.txt byte for byte.
+* text=auto eol=lf
