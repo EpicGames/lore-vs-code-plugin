@@ -12,7 +12,7 @@ Epic publishes pre-built packages of Lore for Visual Studio Code for Windows, ma
 
 ## 3. Third-Party Components
 
-Lore for Visual Studio Code includes third-party open-source software. The applicable licenses and notices for those components are provided in the THIRD_PARTY_LICENSES.txt file included with the extension and in the liblore.THIRD-PARTY-NOTICES.txt file for the bundled Lore native library. Your use of those components is governed by their respective licenses.
+Lore for Visual Studio Code includes third-party open-source software. The applicable licenses and notices for those components are provided in the THIRD_PARTY_LICENSES.txt file included with the extension. Notices for the third-party software in the bundled Lore native library are provided in a separate file installed next to that library: liblore.THIRD-PARTY-NOTICES.txt on macOS and Linux, and lore.THIRD-PARTY-NOTICES.txt on Windows. Your use of those components is governed by their respective licenses.
 
 ## 4. Trademarks
 
