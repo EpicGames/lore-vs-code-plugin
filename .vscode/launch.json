@@ -1,0 +1,15 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Run Extension",
+      "type": "extensionHost",
+      "request": "launch",
+      "runtimeExecutable": "${execPath}",
+      "args": ["--extensionDevelopmentPath=${workspaceFolder}/Source"],
+      "outFiles": ["${workspaceFolder}/Source/dist/**/*.js"],
+      "preLaunchTask": "npm: watch",
+      "cwd": "${workspaceFolder}/Source"
+    }
+  ]
+}

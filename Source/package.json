@@ -1,0 +1,718 @@
+{
+  "name": "lore-vs-code-plugin",
+  "displayName": "Lore",
+  "description": "%lore-vs-code.description%",
+  "version": "0.13.1-nightly",
+  "publisher": "epicgames",
+  "author": {
+    "name": "Epic Games, Inc."
+  },
+  "license": "MIT",
+  "private": true,
+  "engines": {
+    "vscode": "^1.101.0"
+  },
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "%lore-vs-code.capabilities.untrustedWorkspaces%"
+    },
+    "virtualWorkspaces": {
+      "supported": false,
+      "description": "%lore-vs-code.capabilities.virtualWorkspaces%"
+    }
+  },
+  "keywords": [
+    "Lore"
+  ],
+  "l10n": "./l10n",
+  "categories": [
+    "SCM Providers"
+  ],
+  "activationEvents": [
+    "onStartupFinished",
+    "onFileSystem:lore"
+  ],
+  "main": "./dist/extension.js",
+  "icon": "resources/icons/lore.png",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/EpicGames/lore-vs-code-plugin.git",
+    "directory": "Source"
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "extension.lore-vs-code.go-to-file",
+        "title": "%lore-vs-code.commands.go-to-file%",
+        "category": "Lore",
+        "icon": {
+          "light": "resources/icons/light/go-to-file.svg",
+          "dark": "resources/icons/dark/go-to-file.svg"
+        }
+      },
+      {
+        "command": "extension.lore-vs-code.stage",
+        "title": "%lore-vs-code.commands.stage%",
+        "enablement": "!lore.OperationInProgress && lore.EnableStage",
+        "category": "Lore",
+        "icon": {
+          "light": "resources/icons/light/plus.svg",
+          "dark": "resources/icons/dark/plus.svg"
+        }
+      },
+      {
+        "command": "extension.lore-vs-code.unstage",
+        "title": "%lore-vs-code.commands.unstage%",
+        "enablement": "!lore.OperationInProgress && lore.EnableStage",
+        "category": "Lore",
+        "icon": {
+          "light": "resources/icons/light/minus.svg",
+          "dark": "resources/icons/dark/minus.svg"
+        }
+      },
+      {
+        "command": "extension.lore-vs-code.stage-all",
+        "title": "%lore-vs-code.commands.stage-all%",
+        "enablement": "!lore.OperationInProgress && lore.EnableStage",
+        "category": "Lore",
+        "icon": {
+          "light": "resources/icons/light/plus.svg",
+          "dark": "resources/icons/dark/plus.svg"
+        }
+      },
+      {
+        "command": "extension.lore-vs-code.unstage-all",
+        "title": "%lore-vs-code.commands.unstage-all%",
+        "enablement": "!lore.OperationInProgress && lore.EnableStage",
+        "category": "Lore",
+        "icon": {
+          "light": "resources/icons/light/minus.svg",
+          "dark": "resources/icons/dark/minus.svg"
+        }
+      },
+      {
+        "command": "extension.lore-vs-code.stage-all-group",
+        "title": "%lore-vs-code.commands.stage-all-group%",
+        "enablement": "!lore.OperationInProgress && lore.EnableStage",
+        "category": "Lore",
+        "icon": {
+          "light": "resources/icons/light/plus.svg",
+          "dark": "resources/icons/dark/plus.svg"
+        }
+      },
+      {
+        "command": "extension.lore-vs-code.unstage-all-group",
+        "title": "%lore-vs-code.commands.unstage-all-group%",
+        "enablement": "!lore.OperationInProgress && lore.EnableStage",
+        "category": "Lore",
+        "icon": {
+          "light": "resources/icons/light/minus.svg",
+          "dark": "resources/icons/dark/minus.svg"
+        }
+      },
+      {
+        "command": "extension.lore-vs-code.stage-all-folder",
+        "title": "%lore-vs-code.commands.stage-all-folder%",
+        "enablement": "!lore.OperationInProgress && lore.EnableStage",
+        "category": "Lore",
+        "icon": {
+          "light": "resources/icons/light/plus.svg",
+          "dark": "resources/icons/dark/plus.svg"
+        }
+      },
+      {
+        "command": "extension.lore-vs-code.unstage-all-folder",
+        "title": "%lore-vs-code.commands.unstage-all-folder%",
+        "enablement": "!lore.OperationInProgress && lore.EnableStage",
+        "category": "Lore",
+        "icon": {
+          "light": "resources/icons/light/minus.svg",
+          "dark": "resources/icons/dark/minus.svg"
+        }
+      },
+      {
+        "command": "extension.lore-vs-code.commit",
+        "title": "%lore-vs-code.commands.commit%",
+        "enablement": "!lore.OperationInProgress && lore.EnableCommit",
+        "category": "Lore",
+        "icon": {
+          "light": "resources/icons/light/check.svg",
+          "dark": "resources/icons/dark/check.svg"
+        }
+      },
+      {
+        "command": "extension.lore-vs-code.push",
+        "title": "%lore-vs-code.commands.push%",
+        "enablement": "!lore.OperationInProgress && lore.EnablePush",
+        "category": "Lore",
+        "icon": {
+          "light": "resources/icons/light/check.svg",
+          "dark": "resources/icons/dark/check.svg"
+        }
+      },
+      {
+        "command": "extension.lore-vs-code.pull",
+        "title": "%lore-vs-code.commands.pull%",
+        "enablement": "!lore.OperationInProgress && lore.EnablePull",
+        "category": "Lore",
+        "icon": {
+          "light": "resources/icons/light/check.svg",
+          "dark": "resources/icons/dark/check.svg"
+        }
+      },
+      {
+        "command": "extension.lore-vs-code.revert",
+        "title": "%lore-vs-code.commands.revert%",
+        "enablement": "!lore.OperationInProgress && lore.EnableRevert",
+        "category": "Lore",
+        "icon": {
+          "light": "resources/icons/light/revert.svg",
+          "dark": "resources/icons/dark/revert.svg"
+        }
+      },
+      {
+        "command": "extension.lore-vs-code.revert-all",
+        "title": "%lore-vs-code.commands.revert-all%",
+        "enablement": "!lore.OperationInProgress && lore.EnableRevert",
+        "category": "Lore",
+        "icon": {
+          "light": "resources/icons/light/revert.svg",
+          "dark": "resources/icons/dark/revert.svg"
+        }
+      },
+      {
+        "command": "extension.lore-vs-code.revert-all-folder",
+        "title": "%lore-vs-code.commands.revert-all-folder%",
+        "enablement": "!lore.OperationInProgress && lore.EnableRevert",
+        "category": "Lore",
+        "icon": {
+          "light": "resources/icons/light/revert.svg",
+          "dark": "resources/icons/dark/revert.svg"
+        }
+      },
+      {
+        "command": "extension.lore-vs-code.revert-all-group",
+        "title": "%lore-vs-code.commands.revert-all-group%",
+        "enablement": "!lore.OperationInProgress && lore.EnableRevert",
+        "category": "Lore",
+        "icon": {
+          "light": "resources/icons/light/revert.svg",
+          "dark": "resources/icons/dark/revert.svg"
+        }
+      },
+      {
+        "command": "extension.lore-vs-code.history",
+        "title": "%lore-vs-code.commands.history%",
+        "enablement": "!lore.OperationInProgress",
+        "category": "Lore",
+        "icon": {
+          "light": "resources/icons/light/check.svg",
+          "dark": "resources/icons/dark/check.svg"
+        }
+      },
+      {
+        "command": "extension.lore-vs-code.auth",
+        "title": "%lore-vs-code.commands.auth%",
+        "category": "Lore"
+      },
+      {
+        "command": "extension.lore-vs-code.revision-diff",
+        "title": "%lore-vs-code.commands.revision-diff%",
+        "enablement": "lore.EnableRevisionDiff",
+        "category": "Lore"
+      },
+      {
+        "command": "extension.lore-vs-code.file-history",
+        "title": "%lore-vs-code.views.fileHistory%",
+        "enablement": "lore.EnableRevisionDiff",
+        "category": "Lore"
+      },
+      {
+        "command": "extension.lore-vs-code.diagnostics.dump",
+        "title": "%lore-vs-code.commands.diagnostics.dump%",
+        "category": "Lore"
+      },
+      {
+        "command": "extension.lore-vs-code.switch-branch",
+        "title": "%lore-vs-code.commands.switch-branch%",
+        "enablement": "!lore.OperationInProgress && lore.EnableBranchSwitch",
+        "category": "Lore",
+        "icon": {
+          "light": "resources/icons/light/leftright.svg",
+          "dark": "resources/icons/dark/leftright.svg"
+        }
+      },
+      {
+        "command": "extension.lore-vs-code.create-branch",
+        "title": "%lore-vs-code.commands.create-branch%",
+        "enablement": "!lore.OperationInProgress && lore.EnableBranchCreate",
+        "category": "Lore"
+      },
+      {
+        "command": "extension.lore-vs-code.archive-branch",
+        "title": "%lore-vs-code.commands.archive-branch%",
+        "enablement": "!lore.OperationInProgress && lore.EnableBranchArchive",
+        "category": "Lore",
+        "icon": {
+          "light": "resources/icons/light/trash.svg",
+          "dark": "resources/icons/dark/trash.svg"
+        }
+      },
+      {
+        "command": "extension.lore-vs-code.branch-diff",
+        "title": "%lore-vs-code.commands.branch-diff%",
+        "enablement": "!lore.OperationInProgress && lore.EnableBranchDiff",
+        "category": "Lore",
+        "icon": {
+          "light": "resources/icons/light/diff.svg",
+          "dark": "resources/icons/dark/diff.svg"
+        }
+      }
+    ],
+    "menus": {
+      "scm/title": [
+        {
+          "command": "extension.lore-vs-code.stage-all",
+          "group": "lore_title_menu@1",
+          "when": "scmProvider == lore && lore.EnableStage"
+        },
+        {
+          "command": "extension.lore-vs-code.unstage-all",
+          "group": "lore_title_menu@2",
+          "when": "scmProvider == lore && lore.EnableStage"
+        },
+        {
+          "command": "extension.lore-vs-code.commit",
+          "group": "navigation@2",
+          "when": "scmProvider == lore && lore.EnableCommit"
+        },
+        {
+          "command": "extension.lore-vs-code.push",
+          "group": "lore_title_menu@3",
+          "when": "scmProvider == lore && lore.EnablePush"
+        },
+        {
+          "command": "extension.lore-vs-code.pull",
+          "group": "lore_title_menu@4",
+          "when": "scmProvider == lore && lore.EnablePull"
+        },
+        {
+          "command": "extension.lore-vs-code.revert-all",
+          "group": "lore_title_menu@5",
+          "when": "scmProvider == lore && lore.EnableRevert"
+        }
+      ],
+      "scm/resourceGroup/context": [
+        {
+          "command": "extension.lore-vs-code.stage-all-group",
+          "group": "inline@2",
+          "when": "scmProvider == lore && scmResourceGroup == untracked && lore.EnableStage"
+        },
+        {
+          "command": "extension.lore-vs-code.stage-all-group",
+          "group": "inline@2",
+          "when": "scmProvider == lore && scmResourceGroup == workingTree && lore.EnableStage"
+        },
+        {
+          "command": "extension.lore-vs-code.unstage-all-group",
+          "group": "inline@2",
+          "when": "scmProvider == lore && scmResourceGroup == index && lore.EnableStage"
+        },
+        {
+          "command": "extension.lore-vs-code.revert-all-group",
+          "group": "inline@3",
+          "when": "scmProvider == lore && scmResourceGroup == workingTree && lore.EnableRevert"
+        },
+        {
+          "command": "extension.lore-vs-code.revert-all-group",
+          "group": "inline@3",
+          "when": "scmProvider == lore && scmResourceGroup == untracked && lore.EnableRevert"
+        },
+        {
+          "command": "extension.lore-vs-code.revert-all-group",
+          "group": "inline@3",
+          "when": "scmProvider == lore && scmResourceGroup == index && lore.EnableRevert"
+        }
+      ],
+      "scm/resourceFolder/context": [
+        {
+          "command": "extension.lore-vs-code.stage-all-folder",
+          "group": "inline@2",
+          "when": "scmProvider == lore && scmResourceGroup == untracked && lore.EnableStage"
+        },
+        {
+          "command": "extension.lore-vs-code.stage-all-folder",
+          "group": "inline@2",
+          "when": "scmProvider == lore && scmResourceGroup == workingTree && lore.EnableStage"
+        },
+        {
+          "command": "extension.lore-vs-code.unstage-all-folder",
+          "group": "inline@2",
+          "when": "scmProvider == lore && scmResourceGroup == index && lore.EnableStage"
+        },
+        {
+          "command": "extension.lore-vs-code.revert-all-folder",
+          "group": "inline@3",
+          "when": "scmProvider == lore && scmResourceGroup == workingTree && lore.EnableRevert"
+        },
+        {
+          "command": "extension.lore-vs-code.revert-all-folder",
+          "group": "inline@3",
+          "when": "scmProvider == lore && scmResourceGroup == index && lore.EnableRevert"
+        }
+      ],
+      "scm/resourceState/context": [
+        {
+          "command": "extension.lore-vs-code.go-to-file",
+          "group": "inline@2",
+          "when": "scmProvider == lore"
+        },
+        {
+          "command": "extension.lore-vs-code.stage",
+          "group": "inline@2",
+          "when": "scmProvider == lore && scmResourceGroup == untracked && lore.EnableStage"
+        },
+        {
+          "command": "extension.lore-vs-code.stage",
+          "group": "inline@2",
+          "when": "scmProvider == lore && scmResourceGroup == workingTree && lore.EnableStage"
+        },
+        {
+          "command": "extension.lore-vs-code.unstage",
+          "group": "inline@2",
+          "when": "scmProvider == lore && scmResourceGroup == index && lore.EnableStage"
+        },
+        {
+          "command": "extension.lore-vs-code.revert",
+          "group": "inline@3",
+          "when": "scmProvider == lore && scmResourceGroup == workingTree && lore.EnableRevert"
+        },
+        {
+          "command": "extension.lore-vs-code.revert",
+          "group": "inline@3",
+          "when": "scmProvider == lore && scmResourceGroup == untracked && lore.EnableRevert"
+        },
+        {
+          "command": "extension.lore-vs-code.revert",
+          "group": "inline@3",
+          "when": "scmProvider == lore && scmResourceGroup == index && lore.EnableRevert"
+        }
+      ],
+      "explorer/context": [
+        {
+          "submenu": "lore-vs-code/explorer/context/filehistory",
+          "when": "lore.activeScmId == lore && !explorerResourceIsFolder && lore.EnableRevisionDiff",
+          "group": "4_timeline@10"
+        }
+      ],
+      "lore-vs-code/explorer/context/filehistory": [
+        {
+          "command": "extension.lore-vs-code.file-history",
+          "when": "lore.activeScmId == lore"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "extension.lore-vs-code.create-branch",
+          "when": "view == lore-vs-code.views.branches && lore.EnableBranchCreate"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "extension.lore-vs-code.switch-branch",
+          "group": "inline@1",
+          "when": "view == lore-vs-code.views.branches && viewItem == loreBranch && lore.EnableBranchSwitch"
+        },
+        {
+          "command": "extension.lore-vs-code.branch-diff",
+          "group": "inline@2",
+          "when": "view == lore-vs-code.views.branches && viewItem == loreBranch && lore.EnableBranchDiff"
+        },
+        {
+          "command": "extension.lore-vs-code.archive-branch",
+          "group": "inline@3",
+          "when": "view == lore-vs-code.views.branches && viewItem == loreBranch && lore.EnableBranchArchive"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "extension.lore-vs-code.revert",
+          "when": "false"
+        },
+        {
+          "command": "extension.lore-vs-code.switch-branch",
+          "when": "false"
+        },
+        {
+          "command": "extension.lore-vs-code.archive-branch",
+          "when": "false"
+        },
+        {
+          "command": "extension.lore-vs-code.branch-diff",
+          "when": "false"
+        },
+        {
+          "command": "extension.lore-vs-code.revert-all-folder",
+          "when": "false"
+        },
+        {
+          "command": "extension.lore-vs-code.revert-all-group",
+          "when": "false"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "extension.lore-vs-code.go-to-file",
+          "when": "lore.activeScmId == lore && resourceScheme == file && isInDiffEditor",
+          "group": "navigation"
+        }
+      ]
+    },
+    "submenus": [
+      {
+        "id": "lore-vs-code/explorer/context/filehistory",
+        "label": "Lore"
+      }
+    ],
+    "colors": [
+      {
+        "id": "loreDecoration.added",
+        "description": "Color for added Lore files",
+        "defaults": {
+          "light": "#8BC24A",
+          "dark": "#8BC24A",
+          "highContrast": "#8BC24A",
+          "highContrastLight": "#8BC24A"
+        }
+      },
+      {
+        "id": "loreDecoration.modified",
+        "description": "Color for modified Lore files",
+        "defaults": {
+          "light": "#FFB800",
+          "dark": "#FFB800",
+          "highContrast": "#FFB800",
+          "highContrastLight": "#FFB800"
+        }
+      },
+      {
+        "id": "loreDecoration.deleted",
+        "description": "Color for deleted Lore files",
+        "defaults": {
+          "light": "#EF3535",
+          "dark": "#EF3535",
+          "highContrast": "#EF3535",
+          "highContrastLight": "#EF3535"
+        }
+      },
+      {
+        "id": "loreDecoration.conflict",
+        "description": "Color for conflicting Lore files",
+        "defaults": {
+          "light": "#EF3535",
+          "dark": "#EF3535",
+          "highContrast": "#EF3535",
+          "highContrastLight": "#EF3535"
+        }
+      },
+      {
+        "id": "loreDecoration.ignored",
+        "description": "Color for ignored Lore files",
+        "defaults": {
+          "light": "#8C8C8C99",
+          "dark": "#8C8C8C99",
+          "highContrast": "#A7A8A9",
+          "highContrastLight": "#8C8C8C99"
+        }
+      },
+      {
+        "id": "loreDecoration.activesnapshot.latest",
+        "description": "Color for the active revision when synced to the latest revision",
+        "defaults": {
+          "light": "#0070E0",
+          "dark": "#0070E0",
+          "highContrast": "#0070E0",
+          "highContrastLight": "#0070E0"
+        }
+      },
+      {
+        "id": "loreDecoration.activesnapshot.rewound",
+        "description": "Color for the active revision when synced to an older revision",
+        "defaults": {
+          "light": "#FFA640",
+          "dark": "#FFA640",
+          "highContrast": "#FFA640",
+          "highContrastLight": "#FFA640"
+        }
+      },
+      {
+        "id": "loreDecoration.activebranch",
+        "description": "Color for the currently active branch",
+        "defaults": {
+          "light": "#0070E0",
+          "dark": "#0070E0",
+          "highContrast": "#0070E0",
+          "highContrastLight": "#0070E0"
+        }
+      }
+    ],
+    "views": {
+      "scm": [
+        {
+          "id": "lore-vs-code.views.commits",
+          "name": "%lore-vs-code.views.commits%",
+          "when": "scmProvider == lore",
+          "contextualTitle": "Lore",
+          "visibility": "visible"
+        },
+        {
+          "id": "lore-vs-code.views.fileHistory",
+          "name": "%lore-vs-code.views.fileHistory%",
+          "when": "scmProvider == lore && lore.EnableRevisionDiff",
+          "contextualTitle": "Lore",
+          "visibility": "visible"
+        },
+        {
+          "id": "lore-vs-code.views.branches",
+          "name": "%lore-vs-code.views.branches%",
+          "when": "scmProvider == lore",
+          "contextualTitle": "Lore",
+          "visibility": "visible"
+        },
+        {
+          "id": "lore-vs-code.views.branchDiff",
+          "name": "%lore-vs-code.views.branchDiff%",
+          "when": "scmProvider == lore && lore.branchDiffVisible",
+          "contextualTitle": "Lore",
+          "visibility": "visible"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "%lore-vs-code.config.title%",
+      "properties": {
+        "lore-vs-code.enabled": {
+          "type": "boolean",
+          "scope": "machine",
+          "description": "%lore-vs-code.config.enabled%",
+          "default": true,
+          "order": 0
+        },
+        "lore-vs-code.developerOptions": {
+          "type": "object",
+          "markdownDescription": "%lore-vs-code.config.developerOptions%",
+          "default": {},
+          "scope": "machine",
+          "order": 2
+        },
+        "lore-vs-code.statusPollInterval": {
+          "type": "number",
+          "description": "%lore-vs-code.config.statusPollInterval%",
+          "default": 3000,
+          "minimum": 1000,
+          "scope": "machine",
+          "order": 3
+        },
+        "lore-vs-code.diagnostics.memory": {
+          "type": "boolean",
+          "default": false,
+          "scope": "machine",
+          "description": "%lore-vs-code.config.diagnostics.memory%",
+          "order": 4
+        },
+        "lore-vs-code.diagnostics.memorySampleInterval": {
+          "type": "number",
+          "default": 60000,
+          "minimum": 5000,
+          "scope": "machine",
+          "description": "%lore-vs-code.config.diagnostics.memorySampleInterval%",
+          "order": 5
+        },
+        "lore-vs-code.maxThreads": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "scope": "machine",
+          "description": "%lore-vs-code.config.maxThreads%",
+          "order": 6
+        },
+        "lore-vs-code.maxThreadsAutoCap": {
+          "type": "number",
+          "default": 12,
+          "minimum": 0,
+          "scope": "machine",
+          "description": "%lore-vs-code.config.maxThreadsAutoCap%",
+          "order": 7
+        },
+        "lore-vs-code.maxFileConcurrency": {
+          "type": "number",
+          "default": 128,
+          "minimum": 0,
+          "scope": "machine",
+          "description": "%lore-vs-code.config.maxFileConcurrency%",
+          "order": 8
+        },
+        "lore-vs-code.statusDebounceInterval": {
+          "type": "number",
+          "default": 1000,
+          "minimum": 0,
+          "scope": "machine",
+          "description": "%lore-vs-code.config.statusDebounceInterval%",
+          "order": 9
+        },
+        "lore-vs-code.fileDirtyThrottleInterval": {
+          "type": "number",
+          "default": 250,
+          "minimum": 0,
+          "scope": "machine",
+          "description": "%lore-vs-code.config.fileDirtyThrottleInterval%",
+          "order": 10
+        },
+        "lore-vs-code.branchDiffCacheMaxAge": {
+          "type": "number",
+          "default": 300000,
+          "minimum": 0,
+          "scope": "machine",
+          "description": "%lore-vs-code.config.branchDiffCacheMaxAge%",
+          "order": 11
+        },
+        "lore-vs-code.nativeArgs": {
+          "type": "object",
+          "default": {},
+          "scope": "machine",
+          "description": "%lore-vs-code.config.nativeArgs%",
+          "order": 12
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "pnpm clean && pnpm icons && tsc -p ./",
+    "icons": "node scripts/build-icons.mjs",
+    "clean": "rimraf dist",
+    "lint": "eslint \"src/**/*.ts\"",
+    "format": "prettier --write \"src/**/*.ts\"",
+    "watch": "pnpm icons && tsc -watch -p ./",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "devDependencies": {
+    "@epicgames/eds-icons": "^1.41.0",
+    "@eslint/js": "^10.0.0",
+    "@resvg/resvg-wasm": "^2.6.2",
+    "@types/node": "^22.15.0",
+    "@types/vscode": "1.101.0",
+    "@typescript-eslint/eslint-plugin": "^8.65.0",
+    "@typescript-eslint/parser": "^8.65.0",
+    "eslint": "^10.7.0",
+    "prettier": "^3.9.6",
+    "rimraf": "^6.1.3",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.2"
+  },
+  "dependencies": {
+    "@lore-vcs/sdk": "0.13.0"
+  },
+  "packageManager": "pnpm@10.11.1"
+}

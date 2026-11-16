@@ -1,0 +1,14 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Feature ideas & discussion
+    url: https://discord.gg/E4SFJKRPbg
+    about: "Discuss feature ideas with the team and community in the #feature-requests channel on the Lore Discord."
+  - name: Help & questions
+    url: https://discord.gg/E4SFJKRPbg
+    about: "Ask usage questions and get help in the #support-requests channel on the Lore Discord."
+  - name: Lore Enhancement Proposals (LEPs)
+    url: https://github.com/EpicGames/lore-vs-code-plugin/blob/main/docs/proposals/README.md
+    about: Changes that need agreement before implementation start as an enhancement proposal, not an issue.
+  - name: Bugs in Lore itself
+    url: https://github.com/EpicGames/lore/issues
+    about: Bugs in the lore CLI, the Lore server or the native SDK belong in the Lore repository.

@@ -1,0 +1,21 @@
+{
+  "lore-vs-code.description": "Visual Studio Code için Lore",
+  "lore-vs-code.commands.auth": "Doğrula",
+  "lore-vs-code.commands.stage": "Yerel değişiklikleri aşamalandır",
+  "lore-vs-code.commands.unstage": "Yerel değişikliklerin aşamalarını kaldır",
+  "lore-vs-code.commands.stage-all": "Tüm yerel değişiklikleri aşamalandır",
+  "lore-vs-code.commands.unstage-all": "Tüm yerel değişikliklerin aşamalarını kaldır",
+  "lore-vs-code.commands.stage-all-group": "Bu gruptaki tüm yerel değişiklikleri aşamalandır",
+  "lore-vs-code.commands.unstage-all-group": "Bu gruptaki tüm yerel değişikliklerin aşamalarını kaldır",
+  "lore-vs-code.commands.stage-all-folder": "Bu klasördeki yerel değişiklikleri aşamalandır",
+  "lore-vs-code.commands.unstage-all-folder": "Bu klasördeki yerel değişikliklerin aşamalarını kaldır",
+  "lore-vs-code.commands.commit": "Aşamalandırılmış değişiklikleri uygula",
+  "lore-vs-code.commands.push": "Uygulanan değişiklikleri gönder",
+  "lore-vs-code.commands.pull": "En son revizyona eşitle",
+  "lore-vs-code.commands.history": "Revizyon geçmişini al",
+  "lore-vs-code.commands.go-to-file": "Dosya Aç",
+  "lore-vs-code.config.title": "Lore",
+  "lore-vs-code.config.enabled": "Lore'ü Etkinleştir",
+  "lore-vs-code.config.developerOptions": "Gelişmiş ayarları yap",
+  "lore-vs-code.views.commits": "Revizyon Geçmişi"
+}

@@ -1,0 +1,21 @@
+{
+  "lore-vs-code.description": "Visual Studio Code 用 Lore",
+  "lore-vs-code.commands.auth": "認証",
+  "lore-vs-code.commands.stage": "ローカルの変更をステージング",
+  "lore-vs-code.commands.unstage": "ローカルの変更をアンステージング",
+  "lore-vs-code.commands.stage-all": "ローカルのすべての変更をステージング",
+  "lore-vs-code.commands.unstage-all": "ローカルのすべての変更をアンステージング",
+  "lore-vs-code.commands.stage-all-group": "このグループのローカルのすべての変更をステージング",
+  "lore-vs-code.commands.unstage-all-group": "このグループのローカルのすべての変更をアンステージング",
+  "lore-vs-code.commands.stage-all-folder": "このフォルダのローカルの変更をステージング",
+  "lore-vs-code.commands.unstage-all-folder": "このフォルダのローカルの変更をアンステージング",
+  "lore-vs-code.commands.commit": "ステージング済みの変更をコミット",
+  "lore-vs-code.commands.push": "コミット済みの変更をプッシュ",
+  "lore-vs-code.commands.pull": "最新のリビジョンに同期",
+  "lore-vs-code.commands.history": "リビジョン履歴を取得",
+  "lore-vs-code.commands.go-to-file": "ファイルを開く",
+  "lore-vs-code.config.title": "Lore",
+  "lore-vs-code.config.enabled": "Loreを有効化",
+  "lore-vs-code.config.developerOptions": "詳細設定を設定",
+  "lore-vs-code.views.commits": "リビジョン履歴"
+}

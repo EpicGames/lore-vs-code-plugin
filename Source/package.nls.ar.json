@@ -1,0 +1,21 @@
+{
+  "lore-vs-code.description": "Lore لـ Visual Studio Code",
+  "lore-vs-code.commands.auth": "المصادقة",
+  "lore-vs-code.commands.stage": "التغييرات المحلية المرحلية",
+  "lore-vs-code.commands.unstage": "التغييرات المحلية غير المرحلية",
+  "lore-vs-code.commands.stage-all": "جميع التغييرات المحلية المرحلية",
+  "lore-vs-code.commands.unstage-all": "جميع التغييرات المحلية غير المرحلية",
+  "lore-vs-code.commands.stage-all-group": "جميع التغييرات المحلية المرحلية في هذه المجموعة",
+  "lore-vs-code.commands.unstage-all-group": "جميع التغييرات المحلية غير المرحلية في هذه المجموعة",
+  "lore-vs-code.commands.stage-all-folder": "التغييرات المحلية المرحلية في هذا المجلد",
+  "lore-vs-code.commands.unstage-all-folder": "التغييرات المحلية غير المرحلية في هذا المجلد",
+  "lore-vs-code.commands.commit": "تعيين التغييرات المرحلية",
+  "lore-vs-code.commands.push": "دفع التغييرات المعينة",
+  "lore-vs-code.commands.pull": "المزامنة مع أحدث مراجعة",
+  "lore-vs-code.commands.history": "الحصول على سجل المراجعات",
+  "lore-vs-code.commands.go-to-file": "افتح الملف",
+  "lore-vs-code.config.title": "Lore",
+  "lore-vs-code.config.enabled": "تمكين Lore",
+  "lore-vs-code.config.developerOptions": "تعيين إعدادات متقدمة",
+  "lore-vs-code.views.commits": "سجل المراجعات"
+}

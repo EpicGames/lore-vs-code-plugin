@@ -1,0 +1,1614 @@
+// SPDX-FileCopyrightText: 2026 Epic Games, Inc.
+// SPDX-License-Identifier: MIT
+import * as path from "path";
+import { LogOutputChannel, Uri, l10n, window } from "vscode";
+import {
+  branchCategoryMap,
+  ExecLoreOptions,
+  HistoryArgs,
+  LORE_FEATURE_FLAGS,
+  LoreBranch,
+  LoreBranchDiff,
+  LoreChange,
+  LoreChangeType,
+  LoreRepositoryState,
+  LoreRevision,
+  LoreRevisionAsset,
+  LoreRevisionObject,
+} from "./loreProvider";
+import { enableFeatureFlags, errorMessage } from "../util/util";
+import { MAX_LOGIN_FAILURE_COUNT, LoreProviderBase } from "./loreProviderBase";
+import {
+  combineHistory,
+  isNewPathChangeType,
+  mergePersonalBranchDiffWithLoreStatus,
+  parseBranchDiff,
+  parseBranchList,
+  parseLoreFileHistory,
+  parseLoreHistory,
+  parseLoreStatus,
+  parsePersonalBranchDiff,
+  parseRevisionDiff,
+  refreshHistory,
+} from "./loreLibParsers";
+import { filterEvents, LoreFilteredResults } from "../util/loreAsyncIterator";
+import { isExtensionDisposing } from "../util/extensionGlobalState";
+import { getResourceDiagnostics } from "../util/resourceDiagnostics";
+import {
+  getLoreTuning,
+  getNativeLogFilePrefix,
+  nativeGlobalArgs,
+} from "../util/loreLibConfig";
+import { resolveLoreDirName } from "../util/loreDir";
+import { rmdirSync, unlink } from "../util/fsPromise";
+import { lstatSync } from "fs";
+import { toRepoRelativeUriPath } from "../util/util";
+import { lore, LoreError } from "@lore-vcs/sdk";
+import { LoreEventTag, LoreLogLevel } from "@lore-vcs/sdk/types/enums";
+import {
+  LoreBranchInfoEventData,
+  LoreErrorEventData,
+  LoreEvent,
+} from "@lore-vcs/sdk/types/events";
+import { LoreRevisionHistoryArgs } from "@lore-vcs/sdk/types/args";
+import { LoreLogConfig } from "@lore-vcs/sdk/types";
+
+const DOT_LOREIGNORE = ".loreignore";
+// Legacy name, read by Lore when .loreignore is absent.
+const DOT_URCIGNORE = ".urcignore";
+const VIEW_FILE = "view";
+
+// Lore's walks skip a directory with one of these names at any depth before applying
+// its filters, so no FILTER_EXCLUDE event names them (`is_reserved_node_name`).
+const RESERVED_NAMES = new Set([".lore", ".urc"]);
+
+// Lore matches its ignore and view rules case-insensitively.
+const filterPathKey = (relativePath: string): string =>
+  relativePath.toLowerCase();
+
+const MARK_HISTORY_STALE_DELAY = 60000;
+
+/**
+ * Backstop max age for the cached personal-branch diff.
+ *
+ * The cache key (local revision / staged revision / branch) catches every local
+ * mutation, and pull() and window-focus invalidate explicitly, so this only bounds
+ * staleness from a parent-branch advance that happens out of band in the same window —
+ * most plausibly a `lore sync` run in an integrated terminal, which fires no focus
+ * event. Replaying real session logs, TTL expiry accounts for about half of all cache
+ * misses, so this value is the main lever on hit rate; change it from measurement.
+ *
+ * Configurable through `lore-vs-code.branchDiffCacheMaxAge` for exactly that reason — see
+ * {@link ../util/loreLibConfig}. Read per use, so a change applies without a reload.
+ */
+
+/**
+ * Minimum gap between clean notification re-subscribes, so a server that returns the
+ * stream immediately cannot make monitorRemoteChanges tight-loop.
+ */
+export const RESUBSCRIBE_MIN_DELAY_MS = 1000;
+
+/**
+ * Delay before the next notification subscribe attempt. Consecutive errors back off
+ * exponentially; a clean return waits the flat minimum.
+ */
+export const resubscribeDelayMs = (errorBackoutCount: number): number =>
+  errorBackoutCount > 0
+    ? 1000 * Math.pow(2, errorBackoutCount)
+    : RESUBSCRIBE_MIN_DELAY_MS;
+
+export const ERR_NOT_AUTHORIZED = 7;
+export const ERR_NOT_AUTHENTICATED = 12;
+
+// Lore library log config needs to be done globally only once per session:
+let logConfigDone = false;
+
+class LoreAuthError extends Error {}
+
+export class LoreLibProvider extends LoreProviderBase {
+  private callsInFlight = 0;
+  private currentBranch: LoreBranchInfoEventData | null;
+  private latestRevisionHistoryBranch: string | null;
+  private markHistoryStaleTimeout: ReturnType<typeof setTimeout> | null;
+  private remoteChangeMonitoringPromise: Promise<void> | null = null;
+  protected dotLorePath: Uri;
+  /**
+   * Repo-relative paths Lore reported in FILTER_EXCLUDE events, as `filterPathKey`s.
+   * Lore names the topmost excluded path where a walk stops, so a path is ignored if it
+   * or an ancestor is in here.
+   */
+  private ignoredPaths = new Set<string>();
+  private filterFilePaths: Set<string>;
+  private statusPollTimer: ReturnType<typeof setInterval> | undefined;
+  private lastPolledRevision: string | undefined;
+  private lastPolledStagedRevision: string | undefined;
+  private lastPolledBranch: string | undefined;
+  private lastPolledBranchId: string | undefined;
+  private onStatusPollChangedCallback: (() => void) | undefined;
+
+  // Cached personal-branch diff, keyed on the local inputs that fully determine it.
+  // With local:true the diff is a pure function of these three values.
+  private cachedBranchDiff: {
+    added: LoreChange[];
+    modified: LoreChange[];
+    deleted: LoreChange[];
+  } | null = null;
+  private cachedBranchDiffRevision: string | null = null;
+  private cachedBranchDiffStagedRevision: string | null = null;
+  private cachedBranchDiffBranchId: string | null = null;
+  private cachedBranchDiffTimestamp = 0;
+
+  constructor(
+    repoRootPath: string,
+    workspaceRelativePath: string,
+    logger: LogOutputChannel,
+    _developerOptions: object
+  ) {
+    super(repoRootPath, workspaceRelativePath, logger);
+    this.currentBranch = null;
+    this.latestRevisionHistoryBranch = null;
+    this.markHistoryStaleTimeout = null;
+    const loreDirName = resolveLoreDirName(this.repoRootPath);
+    this.dotLorePath = Uri.file(path.join(this.repoRootPath, loreDirName));
+    this.filterFilePaths = new Set([
+      DOT_LOREIGNORE,
+      DOT_URCIGNORE,
+      `${loreDirName}/${VIEW_FILE}`,
+    ]);
+    this.setupLogging();
+  }
+
+  setupLogging() {
+    if (!logConfigDone) {
+      lore.logConfigure({
+        file: true,
+        fileMaxCount: 7,
+        fileRolling: true,
+        filePrefix: getNativeLogFilePrefix(),
+        // URC_LOG_DIRECTORY is the legacy name and is the one the pre-split extension
+        // read. Accepting both keeps this log in the same directory as the resource
+        // diagnostics mirror, which resolves the same pair — otherwise a host that sets
+        // only the legacy variable puts the two logs in different places.
+        filePath:
+          process.env["LORE_LOG_DIRECTORY"] ||
+          process.env["URC_LOG_DIRECTORY"] ||
+          undefined,
+        level: LoreLogLevel.INFO,
+      } as LoreLogConfig);
+      logConfigDone = true;
+    }
+  }
+
+  startLoreCall() {
+    if (this.callsInFlight === 0) {
+      this.emitOnBusyStatusChanged(true);
+    }
+    this.callsInFlight++;
+  }
+
+  endLoreCall() {
+    this.callsInFlight--;
+    if (this.callsInFlight === 0) {
+      this.emitOnBusyStatusChanged(false);
+    }
+  }
+
+  /**
+   * @param opName label for resource diagnostics, aggregated per operation. First
+   *   parameter deliberately: it keeps every call site's label adjacent to the call and
+   *   makes an unlabelled call a compile error rather than a silent gap in attribution.
+   */
+  async callLoreLib(
+    opName: string,
+    callFn: () => AsyncIterable<LoreEvent>,
+    eventTypeFilter: LoreEvent["tag"][],
+    options: ExecLoreOptions = {}
+  ): Promise<LoreFilteredResults> {
+    const { retryWithBackoff } = options;
+    const retryOptions = { ...options };
+    if (this.loginFailures > MAX_LOGIN_FAILURE_COUNT) {
+      throw new LoreAuthError(
+        "Login failed too many times, Lore calls disabled."
+      );
+    }
+    if (this.isDisposing || isExtensionDisposing()) {
+      throw new Error("Shutting down, not executing new commands");
+    }
+    let retry: boolean;
+    try {
+      this.startLoreCall();
+      // Measured around filterEvents rather than callFn(): the SDK call is lazy, so
+      // the allocation happens while the iterator is drained, not when it is created.
+      const res = await getResourceDiagnostics().measure(
+        opName,
+        () => filterEvents(callFn(), eventTypeFilter, this.logger),
+        (r: LoreFilteredResults) => r.events.length
+      );
+      return res;
+    } catch (e) {
+      if (this.isLoginError(e)) {
+        retry = await this.handleLoginError(e);
+      } else if (this.isOfflineError(e)) {
+        retry = await this.handleOfflineError(e);
+      } else if (retryWithBackoff) {
+        await new Promise((resolve) => setTimeout(resolve, retryWithBackoff));
+        retry = true;
+        retryOptions.retryWithBackoff = retryWithBackoff * 2;
+      } else {
+        throw e;
+      }
+    } finally {
+      this.endLoreCall();
+    }
+    if (retry) {
+      return await this.callLoreLib(
+        opName,
+        callFn,
+        eventTypeFilter,
+        retryOptions
+      );
+    } else {
+      throw new Error("Failed to call Lore");
+    }
+  }
+
+  /**
+   * Global arguments for every native library call.
+   *
+   * The library's file-concurrency limit is a per-call global argument, so it has to be
+   * supplied on all of them — the first call in the process is the one that fixes the
+   * value, and which call that is depends on workspace layout.
+   *
+   * The argument name is camelCase `fileCountLimit`. The snake_case spelling is
+   * accepted by the binding and silently ignored, which presents as the cap having no
+   * effect at all.
+   */
+  private globalArgs(
+    overrides: Record<string, unknown> = {}
+  ): Record<string, unknown> {
+    return {
+      repositoryPath: this.repoRootPath,
+      ...nativeGlobalArgs(),
+      ...overrides,
+    };
+  }
+
+  invalidateBranchDiffCache(): void {
+    this.cachedBranchDiff = null;
+    this.cachedBranchDiffRevision = null;
+    this.cachedBranchDiffStagedRevision = null;
+    this.cachedBranchDiffBranchId = null;
+    this.cachedBranchDiffTimestamp = 0;
+  }
+
+  /**
+   * Returns the personal-branch diff, reusing the cached result when the local
+   * revision, staged revision and branch are all unchanged and the entry is within the
+   * configured branch-diff cache TTL.
+   *
+   * `local: true` keeps the computation off the network: the parent tip comes from the
+   * last synced local data rather than a fresh remote lookup. That is what makes the
+   * result cacheable at all, and it also shifts the diff baseline — see the change
+   * description.
+   */
+  private async getOrFetchBranchDiff(
+    revision: string,
+    stagedRevision: string,
+    branchId: string,
+    options?: ExecLoreOptions
+  ): Promise<{
+    added: LoreChange[];
+    modified: LoreChange[];
+    deleted: LoreChange[];
+  }> {
+    if (
+      this.cachedBranchDiff &&
+      this.cachedBranchDiffRevision === revision &&
+      this.cachedBranchDiffStagedRevision === stagedRevision &&
+      this.cachedBranchDiffBranchId === branchId &&
+      Date.now() - this.cachedBranchDiffTimestamp <
+        getLoreTuning().branchDiffCacheTtlMs
+    ) {
+      this.logger.debug("branchDiff cache hit");
+      return this.cachedBranchDiff;
+    }
+
+    this.logger.debug("In personal branch, fetching branch diff (local)");
+    const branchDiffRes = await this.callLoreLib(
+      "branchDiff",
+      () =>
+        lore
+          .branchDiff(this.globalArgs({ local: true }), {
+            source: this.currentBranch?.name,
+            target: this.currentBranch?.parent,
+            autoResolve: true,
+          })
+          .asyncIter(),
+      [
+        LoreEventTag.BRANCH_DIFF_CHANGE_BEGIN,
+        LoreEventTag.BRANCH_DIFF_CHANGE,
+        LoreEventTag.BRANCH_DIFF_CONFLICT_BEGIN,
+        LoreEventTag.BRANCH_DIFF_CONFLICT,
+      ],
+      options
+    );
+    const result = parsePersonalBranchDiff(branchDiffRes.eventsByType);
+    this.logger.debug(
+      "Diff results added, modified, deleted",
+      result.added.length,
+      result.modified.length,
+      result.deleted.length
+    );
+
+    this.cachedBranchDiff = result;
+    this.cachedBranchDiffRevision = revision;
+    this.cachedBranchDiffStagedRevision = stagedRevision;
+    this.cachedBranchDiffBranchId = branchId;
+    this.cachedBranchDiffTimestamp = Date.now();
+
+    return result;
+  }
+
+  clearMarkHistoryStaleTimeout() {
+    if (this.markHistoryStaleTimeout) {
+      clearTimeout(this.markHistoryStaleTimeout);
+      this.markHistoryStaleTimeout = null;
+    }
+  }
+
+  scheduleMarkHistoryStaleTimeout(
+    delay = MARK_HISTORY_STALE_DELAY,
+    triggerHistoryRefetch = false
+  ) {
+    this.clearMarkHistoryStaleTimeout();
+    if (!this.isDisposing) {
+      this.markHistoryStaleTimeout = setTimeout(() => {
+        this.isHistoryStale = true;
+        this.markHistoryStaleTimeout = null;
+        if (triggerHistoryRefetch) {
+          void this.history().catch(() =>
+            this.logger.debug("History refetch failed")
+          );
+        }
+      }, delay);
+    }
+  }
+
+  providerId(): string {
+    return "lore";
+  }
+
+  async refreshStatus(options?: ExecLoreOptions): Promise<LoreRepositoryState> {
+    const scan = options?.scan ?? false;
+    this.logger.debug("refreshStatus", scan ? "scan" : "tracked");
+    try {
+      const preferOffline = options?.preferOffline ?? false;
+      const statusEventFilter = [
+        LoreEventTag.REPOSITORY_STATUS_REVISION,
+        LoreEventTag.REPOSITORY_STATUS_FILE,
+        ...(scan ? [LoreEventTag.FILTER_EXCLUDE] : []),
+      ];
+      const statusArgs = {
+        scan,
+        checkDirty: !scan,
+        staged: true,
+        syncPoint: true,
+      };
+      const opName = scan ? "repositoryStatus:scan" : "repositoryStatus";
+      let statusRes: LoreFilteredResults | undefined = undefined;
+
+      if (preferOffline) {
+        try {
+          this.logger.debug("Performing offline status fetch");
+          statusRes = await this.callLoreLib(
+            opName,
+            () =>
+              lore
+                .repositoryStatus(
+                  this.globalArgs({ offline: true }),
+                  statusArgs
+                )
+                .asyncIter(),
+            statusEventFilter,
+            { ...options, retryWithBackoff: undefined }
+          );
+        } catch {
+          this.logger.debug("Offline status fetch failed, trying online");
+        }
+      }
+
+      if (!statusRes) {
+        statusRes = await this.callLoreLib(
+          opName,
+          () =>
+            lore.repositoryStatus(this.globalArgs(), statusArgs).asyncIter(),
+          statusEventFilter,
+          options
+        );
+      }
+
+      if (scan) {
+        // Only a scan walks the whole working tree, so only a scan replaces the set.
+        const scanned = new Set(
+          this.filterExcludedPaths(statusRes).map(filterPathKey)
+        );
+        const changed =
+          scanned.size !== this.ignoredPaths.size ||
+          [...scanned].some((key) => !this.ignoredPaths.has(key));
+        this.ignoredPaths = scanned;
+        if (changed) {
+          this.emitOnIgnoredPathsChanged();
+        }
+      }
+
+      const prevState = this.latestState;
+      const newState = parseLoreStatus(statusRes.eventsByType);
+
+      if (newState.branch !== this.currentBranch?.name) {
+        const branchDescribeRes = await this.callLoreLib(
+          "branchInfo",
+          () =>
+            lore.branchInfo(this.globalArgs({ offline: true }), {}).asyncIter(),
+          [LoreEventTag.BRANCH_INFO],
+          options
+        );
+        const branchDescription =
+          branchDescribeRes.eventsByType[LoreEventTag.BRANCH_INFO]?.[0];
+        if (branchDescription) {
+          this.currentBranch = branchDescription.data;
+          // The branch changed, so any cached diff belongs to the previous branch.
+          this.invalidateBranchDiffCache();
+        } else {
+          throw new Error("Could not determine branch metadata");
+        }
+      }
+      newState.branchCategory = branchCategoryMap[this.currentBranch.category];
+
+      this.patchCachedBranchLatest(
+        this.currentBranch.id,
+        newState.localRevision.hash
+      );
+
+      if (newState.branchCategory === "personal") {
+        const { added, modified, deleted } = await this.getOrFetchBranchDiff(
+          newState.localRevision.hash,
+          newState.stagedRevision?.hash ?? "",
+          this.currentBranch.id,
+          options
+        );
+        this.latestState = mergePersonalBranchDiffWithLoreStatus(
+          newState,
+          added,
+          modified,
+          deleted,
+          this.currentBranch
+        );
+      } else {
+        this.latestState = newState;
+      }
+
+      if (
+        prevState?.localRevision.hash !== this.latestState.localRevision.hash ||
+        prevState?.branch !== this.latestState.branch
+      ) {
+        this.clearMarkHistoryStaleTimeout();
+        this.isHistoryStale = true;
+      } else if (
+        !this.isHistoryStale &&
+        this.latestHistoryBranchTip !== undefined
+      ) {
+        // A branch reset after syncing back to its target leaves the local
+        // revision unchanged; only the tip shows that the history was rewritten.
+        const tip = await this.fetchBranchTip(this.historyBranch());
+        if (tip !== undefined && tip !== this.latestHistoryBranchTip) {
+          this.clearMarkHistoryStaleTimeout();
+          this.isHistoryStale = true;
+        }
+      }
+
+      this.logger.debug("refreshStatus end", this.latestState);
+
+      this.emitOnLoreStatusChanged(prevState);
+    } catch (e) {
+      this.logger.error("refreshStatus error: " + errorMessage(e));
+      if (!this.latestState) {
+        throw new Error(
+          "Failed to fetch status, and no previous status available",
+          { cause: e }
+        );
+      }
+      // A plain refresh may fall back to the last known state: the view stays as it
+      // was, and the next refresh will try again. A scan is requested for its side
+      // effect on the tracked state, and nothing else will repeat it, so the caller
+      // must learn that it did not happen.
+      if (scan) {
+        throw new Error("Working-tree scan failed", { cause: e });
+      }
+    }
+    return this.latestState;
+  }
+
+  async markFilesDirty(
+    paths: string[],
+    options?: ExecLoreOptions
+  ): Promise<void> {
+    if (paths.length === 0) {
+      return;
+    }
+    this.logger.debug("markFilesDirty", paths.length);
+    const dirtyRes = await this.callLoreLib(
+      "fileDirty",
+      () =>
+        lore
+          .fileDirty(this.globalArgs({ offline: true }), { paths })
+          .asyncIter(),
+      [LoreEventTag.FILTER_EXCLUDE],
+      options
+    );
+    const added = this.filterExcludedPaths(dirtyRes).filter(
+      (excluded) => !this.ignoredPaths.has(filterPathKey(excluded))
+    );
+    if (added.length > 0) {
+      added.forEach((excluded) =>
+        this.ignoredPaths.add(filterPathKey(excluded))
+      );
+      this.emitOnIgnoredPathsChanged(
+        added.map((excluded) =>
+          Uri.file(path.join(this.repoRootPath, excluded))
+        )
+      );
+    }
+  }
+
+  private filterExcludedPaths(res: LoreFilteredResults): string[] {
+    return (res.eventsByType[LoreEventTag.FILTER_EXCLUDE] ?? []).map(
+      (event) => event.data.path
+    );
+  }
+
+  async stage(paths: string[], options?: ExecLoreOptions): Promise<boolean> {
+    this.logger.debug("stage");
+    if (paths.length === 0) {
+      return false;
+    }
+    try {
+      const stageRes = await this.callLoreLib(
+        "fileStage",
+        () => lore.fileStage(this.globalArgs(), { paths }).asyncIter(),
+        [LoreEventTag.FILE_STAGE_FILE, LoreEventTag.FILE_STAGE_END],
+        options
+      );
+      this.logger.debug("stage end", stageRes);
+    } catch (e) {
+      this.logger.error("stage error: " + errorMessage(e));
+      window.showErrorMessage("Stage failed: " + errorMessage(e));
+      return false;
+    }
+    return true;
+  }
+
+  async unstage(paths: string[], options?: ExecLoreOptions): Promise<boolean> {
+    this.logger.debug("unstage");
+    if (paths.length === 0) {
+      return false;
+    }
+    try {
+      const unstageRes = await this.callLoreLib(
+        "fileUnstage",
+        () => lore.fileUnstage(this.globalArgs(), { paths }).asyncIter(),
+        [LoreEventTag.FILE_UNSTAGE_FILE, LoreEventTag.FILE_UNSTAGE_END],
+        options
+      );
+      this.logger.debug("unstage end", unstageRes);
+    } catch (e) {
+      this.logger.error("unstage error: " + errorMessage(e));
+      window.showErrorMessage("Unstage failed: " + errorMessage(e));
+      return false;
+    }
+    return true;
+  }
+
+  async commitInternal(
+    message?: string,
+    options?: ExecLoreOptions
+  ): Promise<void> {
+    this.logger.debug("commitInternal");
+    const commitRes = await this.callLoreLib(
+      "revisionCommit",
+      () =>
+        lore
+          .revisionCommit(this.globalArgs(), { message: message || "-" })
+          .asyncIter(),
+      [LoreEventTag.REVISION_COMMIT_REVISION, LoreEventTag.REVISION_COMMIT_END],
+      options
+    );
+    this.logger.debug("commitInternal end", commitRes);
+  }
+
+  async commit(message?: string, options?: ExecLoreOptions): Promise<boolean> {
+    this.logger.debug("commit");
+    try {
+      await this.commitInternal(message, options);
+      this.clearMarkHistoryStaleTimeout();
+      this.isHistoryStale = true;
+      this.logger.debug("commit end");
+    } catch (e) {
+      this.logger.error("commit error: " + errorMessage(e));
+      window.showErrorMessage("Commit failed: " + errorMessage(e));
+      throw e;
+    }
+    return true;
+  }
+
+  async push(options?: ExecLoreOptions): Promise<boolean> {
+    this.logger.debug("push");
+    try {
+      const pushRes = await this.callLoreLib(
+        "branchPush",
+        () => lore.branchPush(this.globalArgs(), {}).asyncIter(),
+        [
+          LoreEventTag.BRANCH_PUSH,
+          LoreEventTag.BRANCH_PUSH_BRANCH_CREATE_BEGIN,
+          LoreEventTag.BRANCH_PUSH_BRANCH_CREATE_END,
+          LoreEventTag.BRANCH_PUSH_REVISION_PUSH_BEGIN,
+          LoreEventTag.BRANCH_PUSH_REVISION_PUSH_END,
+        ],
+        options
+      );
+      this.logger.debug("push end", pushRes);
+    } catch (e) {
+      this.logger.error("push error: " + errorMessage(e));
+      window.showErrorMessage("Push failed: " + errorMessage(e));
+      return false;
+    }
+    return true;
+  }
+
+  async pull(options?: ExecLoreOptions): Promise<boolean> {
+    this.logger.debug("sync");
+    try {
+      const syncRes = await this.callLoreLib(
+        "revisionSync",
+        () => lore.revisionSync(this.globalArgs(), {}).asyncIter(),
+        [
+          LoreEventTag.REVISION_SYNC_PROGRESS,
+          LoreEventTag.REVISION_SYNC_REVISION,
+        ],
+        options
+      );
+      // A sync can advance the parent branch's local tip without changing this
+      // branch's own revision, staged revision or id, so the cache key would not
+      // notice. Invalidate explicitly on this cold path.
+      this.invalidateBranchDiffCache();
+      this.logger.debug("sync end", syncRes);
+    } catch (e) {
+      this.logger.error("sync error: " + errorMessage(e));
+      window.showErrorMessage("Sync failed: " + errorMessage(e));
+      return false;
+    }
+    return true;
+  }
+
+  /** Remove a path from the working tree, directory or file. */
+  private async deleteWorkingTreePath(filePath: string) {
+    if (lstatSync(filePath).isDirectory()) {
+      rmdirSync(filePath);
+    } else {
+      await unlink(filePath);
+    }
+  }
+
+  /** Overwrite a path in the working tree with its content at `revision`. */
+  private async restoreFileFromRevision(filePath: string, revision: string) {
+    await this.callLoreLib(
+      "fileWrite",
+      () =>
+        lore
+          .fileWrite(this.globalArgs({ force: true }), {
+            output: filePath,
+            path: filePath,
+            revision,
+          })
+          .asyncIter(),
+      [LoreEventTag.FILE_WRITE]
+    );
+  }
+
+  async stageFileRevertInPersonalBranch(
+    filePath: string,
+    initialStatus: LoreRepositoryState,
+    branchPoint: string
+  ) {
+    this.logger.debug("stageFileRevertInPersonalBranch", filePath);
+    const findChange = (changes: LoreChange[]) =>
+      changes.find(
+        (change) => path.join(this.repoRootPath, change.path) === filePath
+      );
+    const added = findChange(initialStatus.untrackedChanges);
+    const deletedOrModified = findChange(initialStatus.unstagedChanges);
+    const change = added ?? deletedOrModified;
+
+    // Undoing a move means putting the origin back as well as removing the destination.
+    // Treating it as a plain add and deleting only the destination would lose the file
+    // outright. A copy needs no such care: it left its origin alone, so removing the
+    // destination is the whole of its revert.
+    if (change?.type === LoreChangeType.MOVE && change.fromPath) {
+      const originPath = path.join(this.repoRootPath, change.fromPath);
+      this.logger.debug("reverting move, restoring origin", originPath);
+      await this.restoreFileFromRevision(originPath, branchPoint);
+      await this.deleteWorkingTreePath(filePath);
+      await this.stage([originPath, filePath]);
+      return;
+    }
+
+    if (added) {
+      this.logger.debug("deleting added file", filePath);
+      await this.deleteWorkingTreePath(filePath);
+      await this.stage([filePath]);
+    } else if (deletedOrModified) {
+      this.logger.debug("restoring modifed or deleted file", filePath);
+      await this.restoreFileFromRevision(filePath, branchPoint);
+      await this.stage([filePath]);
+    }
+  }
+
+  /**
+   * The paths to reset in order to undo the changes at `paths`. Reverting a move has to
+   * reset its origin alongside its destination: resetting the destination alone removes
+   * that file and leaves the origin missing from the working tree, so the file is gone.
+   * A copy is left as given — its origin is an unrelated file that must not be touched.
+   */
+  private withMoveOrigins(paths: string[]): string[] {
+    const state = this.latestState;
+    if (!state) {
+      return paths;
+    }
+    const changeByPath = new Map(
+      [
+        ...state.stagedChanges,
+        ...state.unstagedChanges,
+        ...state.untrackedChanges,
+      ].map((change) => [path.join(this.repoRootPath, change.path), change])
+    );
+    const resetPaths = new Set(paths);
+    for (const filePath of paths) {
+      const change = changeByPath.get(filePath);
+      if (change?.type === LoreChangeType.MOVE && change.fromPath) {
+        resetPaths.add(path.join(this.repoRootPath, change.fromPath));
+      }
+    }
+    return [...resetPaths];
+  }
+
+  async revert(paths: string[], options?: ExecLoreOptions): Promise<boolean> {
+    this.logger.debug("revert", paths);
+    if (this.currentBranch?.category === "personal") {
+      // Revert process in personal branch:
+      // - if the reverted file is staged, unstage it
+      // - save all initially staged changes, and unstage them
+      // - if file was added, delete it
+      // - if file was modified or deleted, overwrite it with the revision from the branching point or latest merge point from parent branch
+      // - stage and commit the file
+      // - stage again the initially staged changes, if any
+      await this.unstage(paths);
+      await this.refreshStatus();
+      const initialStatus = this.status();
+      const branchPoint =
+        initialStatus.revisionMergedParentBranch ??
+        this.currentBranch.branchPoint;
+      if (initialStatus.stagedChanges.length > 0) {
+        await this.unstage(
+          initialStatus.stagedChanges.map((change) =>
+            path.join(this.repoRootPath, change.path)
+          )
+        );
+      }
+      try {
+        for (const path of paths) {
+          await this.stageFileRevertInPersonalBranch(
+            path,
+            initialStatus,
+            branchPoint
+          );
+        }
+        await this.commitInternal("[revert]");
+      } catch (e) {
+        this.logger.error("Revert");
+        throw e;
+      } finally {
+        if (initialStatus.stagedChanges.length > 0) {
+          await this.stage(
+            initialStatus.stagedChanges.map((change) =>
+              path.join(this.repoRootPath, change.path)
+            )
+          );
+        }
+        await this.refreshStatus();
+      }
+      this.logger.debug("revert end");
+    } else {
+      // Computed before unstaging, while the status the paths were selected from is
+      // still the current one.
+      const resetPaths = this.withMoveOrigins(paths);
+      await this.unstage(paths, options);
+      const revertRes = await this.callLoreLib(
+        "fileReset",
+        () =>
+          lore
+            .fileReset(this.globalArgs(), { paths: resetPaths, purge: true })
+            .asyncIter(),
+        [LoreEventTag.FILE_RESET_FILE, LoreEventTag.FILE_RESET_END],
+        options
+      );
+      this.logger.debug("revert end", revertRes);
+    }
+    return true;
+  }
+
+  async revertUntracked(
+    paths: string[],
+    options?: ExecLoreOptions
+  ): Promise<boolean> {
+    this.logger.debug("revertUntracked");
+    if (paths.length > 0) {
+      await this.revert(paths, options);
+    }
+    this.logger.debug("revertUntracked end");
+    return true;
+  }
+
+  async history(
+    historyArgs: HistoryArgs = {},
+    options?: ExecLoreOptions
+  ): Promise<LoreRevision[]> {
+    this.logger.debug("history");
+    const { loadMoreFrom, limit } = historyArgs;
+    const preferOffline = options?.preferOffline ?? false;
+    const historyBranch = this.historyBranch();
+    const args: LoreRevisionHistoryArgs = {};
+    if (loadMoreFrom) {
+      args.revision = loadMoreFrom.hash;
+    } else if (historyBranch) {
+      args.branch = historyBranch;
+    }
+    if (limit) {
+      args.length = limit;
+    }
+    // Not taken from args.branch: a loadMoreFrom page starts from a revision instead,
+    // and on a personal branch it must still count as the parent's history.
+    const branch = historyBranch || this.currentBranch?.name;
+    const branchChanged = branch !== this.latestRevisionHistoryBranch;
+    // Read before the history so that a tip moving during the fetch is newer than
+    // the recorded one, and the next status refresh marks the history stale.
+    const branchTip = loadMoreFrom
+      ? undefined
+      : await this.fetchBranchTip(args.branch);
+
+    let historyRes: LoreFilteredResults | null = null;
+    if (preferOffline) {
+      try {
+        this.logger.debug("Performing offline history fetch");
+        historyRes = await this.callLoreLib(
+          "revisionHistory",
+          () =>
+            lore
+              .revisionHistory(this.globalArgs({ offline: true }), args)
+              .asyncIter(),
+          [
+            LoreEventTag.REVISION_HISTORY,
+            LoreEventTag.REVISION_HISTORY_ENTRY,
+            LoreEventTag.METADATA,
+          ],
+          { ...options, retryWithBackoff: undefined }
+        );
+      } catch {
+        this.logger.debug("Offline history fetch failed, trying online");
+      }
+    }
+    if (!historyRes) {
+      try {
+        historyRes = await this.callLoreLib(
+          "revisionHistory",
+          () =>
+            lore
+              .revisionHistory(this.globalArgs({ remote: true }), args)
+              .asyncIter(),
+          [
+            LoreEventTag.REVISION_HISTORY,
+            LoreEventTag.REVISION_HISTORY_ENTRY,
+            LoreEventTag.METADATA,
+          ],
+          options
+        );
+      } catch {
+        this.logger.debug(
+          "Online remote history fetch failed, trying online local"
+        );
+      }
+    }
+    const currentVersionNotFoundFromRemoteHistory =
+      !loadMoreFrom &&
+      historyRes &&
+      !historyRes.eventsByType[LoreEventTag.REVISION_HISTORY_ENTRY]?.some(
+        (event) => event.data.revision === this.latestState?.localRevision.hash
+      );
+    if (!historyRes || currentVersionNotFoundFromRemoteHistory) {
+      historyRes = await this.callLoreLib(
+        "revisionHistory",
+        () => lore.revisionHistory(this.globalArgs(), args).asyncIter(),
+        [
+          LoreEventTag.REVISION_HISTORY,
+          LoreEventTag.REVISION_HISTORY_ENTRY,
+          LoreEventTag.METADATA,
+        ],
+        options
+      );
+    }
+
+    if (!loadMoreFrom) {
+      this.latestHistoryBranchTip = branchTip;
+    }
+    const history = parseLoreHistory(historyRes.events);
+    this.latestHistory = branchChanged
+      ? history
+      : loadMoreFrom
+        ? combineHistory(this.latestHistory, history)
+        : refreshHistory(this.latestHistory, history);
+    this.latestRevisionHistoryBranch = branch ?? null;
+    this.isHistoryStale = false;
+    this.scheduleMarkHistoryStaleTimeout();
+
+    this.emitOnLoreCommitHistoryChanged();
+    this.logger.debug("history end", this.latestHistory.length);
+    return this.latestHistory;
+  }
+
+  /** Personal branches show the parent branch's history; others use the current branch. */
+  private historyBranch(): string | undefined {
+    return this.currentBranch?.category === "personal"
+      ? this.currentBranch.parent
+      : undefined;
+  }
+
+  private async fetchBranchTip(branch?: string): Promise<string | undefined> {
+    try {
+      const res = await this.callLoreLib(
+        "branchInfo",
+        () =>
+          lore
+            .branchInfo(this.globalArgs({ offline: true }), { branch })
+            .asyncIter(),
+        [LoreEventTag.BRANCH_INFO]
+      );
+      return res.eventsByType[LoreEventTag.BRANCH_INFO]?.[0]?.data.latest;
+    } catch {
+      this.logger.debug("Branch tip fetch failed");
+      return undefined;
+    }
+  }
+
+  /**
+   * Update the cached branch list's latest revision for one branch, emitting the
+   * change only when the value actually moved. A no-op when the list has never
+   * been fetched or does not contain the branch.
+   */
+  private patchCachedBranchLatest(branchId: string, latest: string): void {
+    const entry = this.latestBranchList?.find(
+      (branch) => branch.id === branchId
+    );
+    if (!entry || entry.latest === latest) {
+      return;
+    }
+    this.latestBranchList = this.latestBranchList!.map((branch) =>
+      branch.id === branchId ? { ...branch, latest } : branch
+    );
+    this.emitOnLoreBranchListChanged();
+  }
+
+  async branchList(options?: ExecLoreOptions): Promise<LoreBranch[]> {
+    this.logger.debug("branchList");
+    const preferOffline = options?.preferOffline ?? false;
+    const branchListEventFilter = [LoreEventTag.BRANCH_LIST_ENTRY];
+
+    let branchListRes: LoreFilteredResults | undefined = undefined;
+    if (preferOffline) {
+      try {
+        this.logger.debug("Performing offline branch list fetch");
+        branchListRes = await this.callLoreLib(
+          "branchList",
+          () =>
+            lore.branchList(this.globalArgs({ offline: true }), {}).asyncIter(),
+          branchListEventFilter,
+          { ...options, retryWithBackoff: undefined }
+        );
+      } catch {
+        this.logger.debug("Offline branch list fetch failed, trying online");
+      }
+    }
+    if (!branchListRes) {
+      branchListRes = await this.callLoreLib(
+        "branchList",
+        () => lore.branchList(this.globalArgs(), {}).asyncIter(),
+        branchListEventFilter,
+        options
+      );
+    }
+
+    this.latestBranchList = parseBranchList(branchListRes.events);
+    this.emitOnLoreBranchListChanged();
+    this.logger.debug("branchList end", this.latestBranchList.length);
+    return this.latestBranchList;
+  }
+
+  async switchBranch(
+    branch: string,
+    options?: ExecLoreOptions
+  ): Promise<boolean> {
+    this.logger.debug("switchBranch", branch);
+    try {
+      const preferOffline = options?.preferOffline ?? false;
+      const switchRes = await this.callLoreLib(
+        "branchSwitch",
+        () =>
+          lore
+            .branchSwitch(
+              this.globalArgs(preferOffline ? { offline: true } : {}),
+              { branch }
+            )
+            .asyncIter(),
+        [LoreEventTag.BRANCH_SWITCH_BEGIN, LoreEventTag.BRANCH_SWITCH_END],
+        options
+      );
+      this.logger.debug("switchBranch end", switchRes);
+    } catch (e) {
+      this.logger.error("switchBranch error: " + errorMessage(e));
+      window.showErrorMessage("Branch switch failed: " + errorMessage(e));
+      return false;
+    }
+    return true;
+  }
+
+  async createBranch(
+    branch: string,
+    options?: ExecLoreOptions
+  ): Promise<boolean> {
+    this.logger.debug("createBranch", branch);
+    try {
+      // Branches off the current branch and switches to the new one. A local
+      // operation — the branch only reaches the remote on push.
+      const createRes = await this.callLoreLib(
+        "branchCreate",
+        () => lore.branchCreate(this.globalArgs(), { branch }).asyncIter(),
+        [LoreEventTag.BRANCH_CREATE],
+        options
+      );
+      this.logger.debug("createBranch end", createRes);
+    } catch (e) {
+      this.logger.error("createBranch error: " + errorMessage(e));
+      window.showErrorMessage("Branch create failed: " + errorMessage(e));
+      return false;
+    }
+    return true;
+  }
+
+  async branchDiff(
+    sourceBranch: string,
+    targetBranch: string,
+    options?: ExecLoreOptions
+  ): Promise<LoreBranchDiff> {
+    this.logger.debug("branchDiff", sourceBranch, targetBranch);
+    const diffRes = await this.callLoreLib(
+      "branchDiff",
+      () =>
+        lore
+          .branchDiff(this.globalArgs(), {
+            source: sourceBranch,
+            target: targetBranch,
+            autoResolve: true,
+          })
+          .asyncIter(),
+      [
+        LoreEventTag.BRANCH_DIFF_BEGIN,
+        LoreEventTag.BRANCH_DIFF_CHANGE_BEGIN,
+        LoreEventTag.BRANCH_DIFF_CHANGE,
+        LoreEventTag.BRANCH_DIFF_CONFLICT_BEGIN,
+        LoreEventTag.BRANCH_DIFF_CONFLICT,
+      ],
+      options
+    );
+    const result = parseBranchDiff(diffRes.eventsByType);
+    this.logger.debug(
+      "branchDiff end",
+      result.changes.length,
+      result.sourceRevision,
+      result.targetRevision
+    );
+    return result;
+  }
+
+  async archiveBranch(
+    branch: string,
+    options?: ExecLoreOptions
+  ): Promise<boolean> {
+    this.logger.debug("archiveBranch", branch);
+    try {
+      const archiveRes = await this.callLoreLib(
+        "branchArchive",
+        () => lore.branchArchive(this.globalArgs(), { branch }).asyncIter(),
+        [LoreEventTag.BRANCH_ARCHIVE],
+        options
+      );
+      this.logger.debug("archiveBranch end", archiveRes);
+    } catch (e) {
+      this.logger.error("archiveBranch error: " + errorMessage(e));
+      window.showErrorMessage("Branch archive failed: " + errorMessage(e));
+      return false;
+    }
+    return true;
+  }
+
+  async historyRevisionAssets(
+    revision: LoreRevision,
+    options?: ExecLoreOptions
+  ): Promise<LoreRevisionAsset[]> {
+    this.logger.debug("historyRevisionAssets", revision);
+    const revisionDescribeRes = await this.callLoreLib(
+      "revisionInfo",
+      () =>
+        lore
+          .revisionInfo(this.globalArgs(), {
+            revision: revision.hash,
+            delta: true,
+            metadata: true,
+          })
+          .asyncIter(),
+      [
+        LoreEventTag.REVISION_INFO,
+        LoreEventTag.REVISION_INFO_DELTA,
+        LoreEventTag.METADATA,
+      ],
+      options
+    );
+    const assets = parseRevisionDiff(revisionDescribeRes.events, revision);
+    this.logger.debug("historyRevisionAssets end", assets.length);
+    return assets;
+  }
+
+  async assetHistory(
+    relativePath: string,
+    options?: ExecLoreOptions
+  ): Promise<LoreRevisionAsset[]> {
+    this.logger.debug("assetHistory", relativePath);
+    const branch = this.historyBranch();
+    const absolutePath = path.isAbsolute(relativePath)
+      ? path.join(relativePath)
+      : path.join(this.repoRootPath, relativePath);
+    const hasNoHistoryYet =
+      this.latestState?.untrackedChanges.find(
+        (change) => path.join(this.repoRootPath, change.path) === absolutePath
+      ) ||
+      [
+        ...(this.latestState?.stagedChanges ?? []),
+        ...(this.latestState?.unstagedChanges ?? []),
+      ].find(
+        (change) =>
+          isNewPathChangeType(change.type) &&
+          path.join(this.repoRootPath, change.path) === absolutePath
+      );
+    if (hasNoHistoryYet) {
+      this.logger.debug(
+        "assetHistory returning empty history for untracked file"
+      );
+      return [];
+    }
+    const fileLogRes = await this.callLoreLib(
+      "fileHistory",
+      () =>
+        lore
+          .fileHistory(this.globalArgs(), { path: absolutePath, branch })
+          .asyncIter(),
+      [LoreEventTag.FILE_HISTORY, LoreEventTag.METADATA],
+      options
+    );
+    const assetHistory = parseLoreFileHistory(fileLogRes.events);
+    this.logger.debug("assetHistory end", assetHistory.length);
+    return assetHistory;
+  }
+
+  async fileInfo(
+    absolutePath: string,
+    revision: string,
+    options?: ExecLoreOptions
+  ): Promise<LoreRevisionObject> {
+    this.logger.debug("show", absolutePath, revision);
+    const describeRes = await this.callLoreLib(
+      "fileInfo",
+      () =>
+        lore
+          .fileInfo(this.globalArgs(), {
+            paths: [absolutePath],
+            revision,
+          })
+          .asyncIter(),
+      [LoreEventTag.FILE_INFO],
+      options
+    );
+    const file = describeRes.eventsByType[LoreEventTag.FILE_INFO]?.find(
+      (event) =>
+        path.join(this.repoRootPath, event.data.path) ===
+        path.join(absolutePath)
+    );
+    this.logger.debug("show end", file);
+    if (!file) {
+      throw new Error("Cannot determine file hash");
+    }
+
+    return {
+      path: file.data.path,
+      hash: file.data.hash,
+      type: file.data.isFile ? "file" : "directory",
+    };
+  }
+
+  async saveRevision(
+    filePath: string,
+    outputPath: string,
+    revision?: string,
+    options?: ExecLoreOptions
+  ): Promise<void> {
+    this.logger.debug("fileWrite", filePath);
+    const writeRes = await this.callLoreLib(
+      "fileWrite",
+      () =>
+        lore
+          .fileWrite(this.globalArgs(), {
+            output: outputPath,
+            path: filePath,
+            revision,
+          })
+          .asyncIter(),
+      [LoreEventTag.FILE_WRITE],
+      options
+    );
+    this.logger.debug("fileWrite end", writeRes);
+  }
+
+  async login(options?: ExecLoreOptions): Promise<boolean> {
+    this.logger.debug("authLogin");
+    const loginRes = await this.callLoreLib(
+      "authLoginInteractive",
+      () => lore.authLoginInteractive(this.globalArgs(), {}).asyncIter(),
+      [],
+      options
+    );
+    this.logger.debug("authLogin end", loginRes);
+    this.loginFailures = 0;
+    return true;
+  }
+
+  isLoginError(e: unknown): boolean {
+    if (e instanceof LoreError) {
+      if ([ERR_NOT_AUTHENTICATED, ERR_NOT_AUTHORIZED].includes(e.returnCode)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  isOfflineError(_e: unknown): boolean {
+    return false; // Skip for now
+  }
+
+  isNotFoundError(e: unknown): boolean {
+    return e instanceof Error && e.message === "Invalid node";
+  }
+
+  async subscribeToNotifications(): Promise<void> {
+    this.logger.debug("subscribeToNotifications");
+
+    let error: LoreErrorEventData | null = null;
+    let status: number = 0;
+    const iterable = lore
+      .notificationSubscribe(this.globalArgs(), {})
+      .asyncIter();
+    for await (const event of iterable) {
+      if (event.tag === LoreEventTag.NOTIFICATION_BRANCH_PUSHED) {
+        const activeBranchUpdated =
+          event.data.branch === this.currentBranch?.id ||
+          (this.currentBranch?.category === "personal" &&
+            event.data.branch === this.currentBranch?.parent);
+        this.logger.debug(
+          "notificationBranchPushed",
+          event,
+          activeBranchUpdated
+        );
+        if (activeBranchUpdated) {
+          const prevChangeMonitorEvent = this.latestRemoteChangeMonitorEvent;
+          this.latestRemoteChangeMonitorEvent = {
+            timestamp: `${Date.now()}`,
+            latestRevisionId: event.data.revision,
+            changedPaths: [],
+            flags: [],
+          };
+          if (
+            prevChangeMonitorEvent?.latestRevisionId !==
+            this.latestRemoteChangeMonitorEvent.latestRevisionId
+          ) {
+            this.isHistoryStale = true;
+          }
+          this.emitOnLoreRemoteChangeMonitorEvent(
+            prevChangeMonitorEvent ?? null
+          );
+        }
+        // A push to a branch we have never seen means the cached branch list is
+        // missing an entry (e.g. a branch created by someone else) — refetch it.
+        // A push to a known branch only advances its latest revision, which the
+        // notification already carries, so patch the cache instead of refetching.
+        const pushedBranchKnown = this.latestBranchList?.some(
+          (branch) => branch.id === event.data.branch
+        );
+        if (!pushedBranchKnown) {
+          void this.branchList().catch(() =>
+            this.logger.debug("Branch list refetch failed")
+          );
+        } else {
+          this.patchCachedBranchLatest(event.data.branch, event.data.revision);
+        }
+      } else if (event.tag === LoreEventTag.ERROR) {
+        // Store error event for later throwing.
+        // We want to process the rest of the events even if encountering an error event.
+        error = event.data;
+      } else if (event.tag === LoreEventTag.COMPLETE) {
+        status = event.data.status;
+      } else if (event.tag === LoreEventTag.LOG) {
+        this.logger.trace("subscribeToNotifications log", event.data);
+      }
+    }
+    if (status !== 0 || error) {
+      throw new Error(error?.errorInner || "notificationSubscribe failed");
+    }
+    this.logger.debug("subscribeToNotifications end");
+  }
+
+  async monitorRemoteChanges(): Promise<void> {
+    this.logger.debug("monitorRemoteChanges");
+    if (this.remoteChangeMonitoringPromise) {
+      return;
+    }
+
+    let errorBackoutCount = 0;
+    while (!this.isDisposing && !isExtensionDisposing()) {
+      try {
+        this.remoteChangeMonitoringPromise = this.subscribeToNotifications();
+        await this.remoteChangeMonitoringPromise;
+        errorBackoutCount = 0;
+      } catch (e) {
+        this.logger.error("monitorRemoteChanges error", e);
+        if (!this.isDisposing && !isExtensionDisposing()) {
+          errorBackoutCount++;
+          if (errorBackoutCount > 10) {
+            this.isHistoryStale = true;
+            this.remoteChangeMonitoringPromise = null;
+            throw new Error(
+              "Notification subscribe failed too many times, stopping",
+              { cause: e }
+            );
+          }
+          await new Promise((resolve) =>
+            setTimeout(resolve, resubscribeDelayMs(errorBackoutCount))
+          );
+        }
+        // Skip the flat minimum delay below; the backoff above already waited.
+        continue;
+      } finally {
+        try {
+          await this.callLoreLib(
+            "notificationUnsubscribe",
+            () =>
+              lore.notificationUnsubscribe(this.globalArgs(), {}).asyncIter(),
+            []
+          );
+        } catch {
+          // no matter if unsubscribe fails
+        }
+      }
+      // Minimum delay between clean re-subscribes, so a server that returns the
+      // stream immediately cannot turn this loop into a busy wait.
+      if (!this.isDisposing && !isExtensionDisposing()) {
+        await new Promise((resolve) =>
+          setTimeout(resolve, resubscribeDelayMs(0))
+        );
+      }
+    }
+    this.logger.debug("monitorRemoteChanges end");
+  }
+
+  startRemoteChangeMonitoring(): void {
+    this.logger.debug("startRemoteChangeMonitoring");
+    void this.monitorRemoteChanges();
+    this.logger.debug("startRemoteChangeMonitoring end");
+  }
+
+  stopRemoteChangeMonitoring(): void {
+    this.logger.debug("stopRemoteChangeMonitoring");
+    if (this.remoteChangeMonitoringPromise) {
+      void this.callLoreLib(
+        "notificationUnsubscribe",
+        () => lore.notificationUnsubscribe(this.globalArgs(), {}).asyncIter(),
+        []
+      ).catch((e) => this.logger.debug("notificationUnsubscribe failed", e));
+    }
+    this.logger.debug("stopRemoteChangeMonitoring end");
+  }
+
+  isCommitMsgEnabled(): boolean {
+    return true;
+  }
+
+  setFeatureFlags(): void {
+    this.featureFlags = [
+      LORE_FEATURE_FLAGS.loreEnableRevisionDiff,
+      LORE_FEATURE_FLAGS.loreEnableRevert,
+      LORE_FEATURE_FLAGS.loreEnableStage,
+      LORE_FEATURE_FLAGS.loreEnablePush,
+      LORE_FEATURE_FLAGS.loreEnablePull,
+      LORE_FEATURE_FLAGS.loreEnableCommit,
+      LORE_FEATURE_FLAGS.loreEnableBranchSwitch,
+      LORE_FEATURE_FLAGS.loreEnableBranchCreate,
+      LORE_FEATURE_FLAGS.loreEnableBranchArchive,
+      LORE_FEATURE_FLAGS.loreEnableBranchDiff,
+    ];
+    enableFeatureFlags(this.featureFlags);
+  }
+
+  getResourceGroupLabels(): Record<
+    "workingTree" | "untracked" | "index",
+    string
+  > {
+    return {
+      workingTree: l10n.t("Changes"),
+      untracked: l10n.t("Untracked"),
+      index: l10n.t("Staged"),
+    };
+  }
+
+  onStatusPollChanged(callback: () => void): void {
+    this.onStatusPollChangedCallback = callback;
+  }
+
+  startStatusPolling(intervalMs: number): void {
+    this.stopStatusPolling();
+    const clampedInterval = Math.max(intervalMs, 1000);
+    this.logger.debug(
+      `Starting status polling with interval ${clampedInterval}ms`
+    );
+    this.statusPollTimer = setInterval(
+      () => this.pollStatus(),
+      clampedInterval
+    );
+  }
+
+  stopStatusPolling(): void {
+    if (this.statusPollTimer) {
+      clearInterval(this.statusPollTimer);
+      this.statusPollTimer = undefined;
+    }
+  }
+
+  private async pollStatus(): Promise<void> {
+    if (this.busy || this.isDisposing) {
+      return;
+    }
+    try {
+      // Instrumented separately from callLoreLib, which this path deliberately
+      // bypasses. It is also the single most frequent SDK call in a session (~95% of
+      // all calls in captured logs), so omitting it would leave the largest term out
+      // of any attribution.
+      await getResourceDiagnostics().measure("repositoryStatus:poll", () =>
+        this.pollStatusInner()
+      );
+    } catch (e) {
+      this.logger.debug("Status poll error: " + (e as Error).message);
+    }
+  }
+
+  private async pollStatusInner(): Promise<void> {
+    const iter = lore
+      .repositoryStatus(this.globalArgs({ offline: true }), {
+        revisionOnly: true,
+      })
+      .asyncIter();
+    for await (const event of iter) {
+      if (event.tag === LoreEventTag.REPOSITORY_STATUS_REVISION) {
+        const revision = event.data.revision;
+        const stagedRevision = event.data.revisionStaged;
+        const branch = event.data.branchName;
+        const branchId = event.data.branch;
+        if (
+          this.lastPolledRevision !== undefined &&
+          (revision !== this.lastPolledRevision ||
+            stagedRevision !== this.lastPolledStagedRevision ||
+            branch !== this.lastPolledBranch ||
+            branchId !== this.lastPolledBranchId)
+        ) {
+          this.logger.debug("Status poll detected change, triggering refresh");
+          this.onStatusPollChangedCallback?.();
+        }
+        this.lastPolledRevision = revision;
+        this.lastPolledStagedRevision = stagedRevision;
+        this.lastPolledBranch = branch;
+        this.lastPolledBranchId = branchId;
+      }
+    }
+  }
+
+  fileChangeMonitorIgnore(uri: Uri, skipIgnoredPaths = true): boolean {
+    if (
+      uri.path === this.dotLorePath.path ||
+      uri.path.startsWith(`${this.dotLorePath.path}/`)
+    ) {
+      return true;
+    }
+    if (skipIgnoredPaths && this.isPathIgnored(uri)) {
+      return true;
+    }
+    return super.fileChangeMonitorIgnore(uri);
+  }
+
+  isFilterFileUri(uri: Uri): boolean {
+    // path.relative compares case-insensitively on Windows, so a drive letter
+    // spelled differently in the root and the watcher event still matches.
+    return this.filterFilePaths.has(
+      filterPathKey(toRepoRelativeUriPath(this.repoRootPath, uri.fsPath))
+    );
+  }
+
+  isPathIgnored(uri: Uri): boolean {
+    const relativePath = filterPathKey(
+      toRepoRelativeUriPath(this.repoRootPath, uri.fsPath)
+    );
+    // Paths outside the repository root are never ignored by repo rules.
+    if (
+      relativePath === "" ||
+      relativePath === ".." ||
+      relativePath.startsWith("../") ||
+      path.isAbsolute(relativePath)
+    ) {
+      return false;
+    }
+    if (relativePath.split("/").some((name) => RESERVED_NAMES.has(name))) {
+      return true;
+    }
+    for (
+      let end = relativePath.length;
+      end > 0;
+      end = relativePath.lastIndexOf("/", end - 1)
+    ) {
+      if (this.ignoredPaths.has(relativePath.substring(0, end))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  dispose() {
+    super.dispose();
+    this.stopStatusPolling();
+    this.clearMarkHistoryStaleTimeout();
+  }
+
+  async teardownAsync(): Promise<void> {
+    await super.teardownAsync();
+    if (this.remoteChangeMonitoringPromise) {
+      // Only wait for the subscription to settle. Failure (e.g. offline,
+      // where notifications are unavailable) is already logged and handled
+      // by monitorRemoteChanges and must not fail teardown.
+      await this.remoteChangeMonitoringPromise.catch(() => undefined);
+    }
+  }
+
+  async postTeardownAsync(): Promise<void> {
+    await super.postTeardownAsync();
+    lore.shutdown();
+  }
+}

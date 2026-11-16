@@ -1,0 +1,21 @@
+{
+  "lore-vs-code.description": "Visual Studio Code용 Lore",
+  "lore-vs-code.commands.auth": "인증",
+  "lore-vs-code.commands.stage": "로컬 변경 사항 스테이징",
+  "lore-vs-code.commands.unstage": "로컬 변경 사항 스테이징 해제",
+  "lore-vs-code.commands.stage-all": "모든 로컬 변경사항 스테이징",
+  "lore-vs-code.commands.unstage-all": "모든 로컬 변경사항 스테이징 해제",
+  "lore-vs-code.commands.stage-all-group": "이 그룹의 모든 로컬 변경 사항 스테이징",
+  "lore-vs-code.commands.unstage-all-group": "이 그룹의 모든 로컬 변경 사항 스테이징 해제",
+  "lore-vs-code.commands.stage-all-folder": "이 폴더의 로컬 변경 사항 스테이징",
+  "lore-vs-code.commands.unstage-all-folder": "이 폴더의 로컬 변경 사항 스테이징 해제",
+  "lore-vs-code.commands.commit": "스테이징된 변경 사항 커밋",
+  "lore-vs-code.commands.push": "커밋된 변경 사항 푸시",
+  "lore-vs-code.commands.pull": "최신 리비전으로 동기화",
+  "lore-vs-code.commands.history": "리비전 히스토리 가져오기",
+  "lore-vs-code.commands.go-to-file": "파일 열기",
+  "lore-vs-code.config.title": "Lore",
+  "lore-vs-code.config.enabled": "Lore 사용",
+  "lore-vs-code.config.developerOptions": "고급 세팅 구성",
+  "lore-vs-code.views.commits": "리비전 히스토리"
+}

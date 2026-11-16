@@ -1,0 +1,21 @@
+{
+  "lore-vs-code.description": "Lore dla Visual Studio Code",
+  "lore-vs-code.commands.auth": "Uwierzytelnij",
+  "lore-vs-code.commands.stage": "Dodaj do poczekalni zmiany lokalne",
+  "lore-vs-code.commands.unstage": "Usuń z poczekalni zmiany lokalne",
+  "lore-vs-code.commands.stage-all": "Dodaj do poczekalni wszystkie zmiany lokalne",
+  "lore-vs-code.commands.unstage-all": "Usuń z poczekalni wszystkie zmiany lokalne",
+  "lore-vs-code.commands.stage-all-group": "Dodaj do poczekalni wszystkie zmiany lokalne w tej grupie",
+  "lore-vs-code.commands.unstage-all-group": "Usuń z poczekalni wszystkie zmiany lokalne w tej grupie",
+  "lore-vs-code.commands.stage-all-folder": "Dodaj do poczekalni zmiany lokalne w tym folderze",
+  "lore-vs-code.commands.unstage-all-folder": "Usuń z poczekalni zmiany lokalne w tym folderze",
+  "lore-vs-code.commands.commit": "Zatwierdź zmiany dodane do poczekalni",
+  "lore-vs-code.commands.push": "Wyślij zatwierdzone zmiany do zdalnego repozytorium",
+  "lore-vs-code.commands.pull": "Synchronizuj do najnowszej rewizji",
+  "lore-vs-code.commands.history": "Pobierz historię rewizji",
+  "lore-vs-code.commands.go-to-file": "Otwórz plik",
+  "lore-vs-code.config.title": "Lore",
+  "lore-vs-code.config.enabled": "Włącz Lore",
+  "lore-vs-code.config.developerOptions": "Skonfiguruj ustawienia zaawansowane",
+  "lore-vs-code.views.commits": "Historia rewizji"
+}

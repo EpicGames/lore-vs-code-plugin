@@ -1,0 +1,21 @@
+{
+  "lore-vs-code.description": "Lore для Visual Studio Code",
+  "lore-vs-code.commands.auth": "Аутентификация",
+  "lore-vs-code.commands.stage": "Подготовить локальные изменения",
+  "lore-vs-code.commands.unstage": "Отменить подготовку локальных изменений",
+  "lore-vs-code.commands.stage-all": "Подготовить все локальные изменения",
+  "lore-vs-code.commands.unstage-all": "Отменить подготовку всех локальных изменений",
+  "lore-vs-code.commands.stage-all-group": "Подготовить все локальные изменения в этой группе",
+  "lore-vs-code.commands.unstage-all-group": "Отменить подготовку всех локальных изменений в этой группе",
+  "lore-vs-code.commands.stage-all-folder": "Подготовить локальные изменения в этой папке",
+  "lore-vs-code.commands.unstage-all-folder": "Отменить подготовку локальных изменений в этой папке",
+  "lore-vs-code.commands.commit": "Зафиксировать подготовленные изменения",
+  "lore-vs-code.commands.push": "Отправить зафиксированные изменения в удалённый репозиторий",
+  "lore-vs-code.commands.pull": "Синхронизировать с последней ревизией",
+  "lore-vs-code.commands.history": "Получить историю ревизий",
+  "lore-vs-code.commands.go-to-file": "Открыть файл",
+  "lore-vs-code.config.title": "Lore",
+  "lore-vs-code.config.enabled": "Включить Lore",
+  "lore-vs-code.config.developerOptions": "Установить дополнительные настройки",
+  "lore-vs-code.views.commits": "История ревизий"
+}

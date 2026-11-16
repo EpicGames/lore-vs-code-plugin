@@ -1,0 +1,17 @@
+{
+  "name": "lore-vs-code-build",
+  "private": true,
+  "description": "Build entry points for the Lore VS Code extension (the npm package lives in Source/).",
+  "packageManager": "pnpm@10.11.1",
+  "scripts": {
+    "licenses:generate": "node scripts/bundle_licenses.mjs",
+    "licenses:check": "node scripts/bundle_licenses.mjs --check",
+    "test": "pnpm -C Source install && pnpm -C Source test && node scripts/check-version.mjs",
+    "package": "pnpm -C Source install --frozen-lockfile && pnpm -C Source compile && pnpm -C Source install --prod --frozen-lockfile && node scripts/package-extension.mjs",
+    "package:no-frozen-lockfile": "pnpm -C Source install --no-frozen-lockfile && pnpm -C Source compile && pnpm -C Source install --prod --no-frozen-lockfile && node scripts/package-extension.mjs --no-frozen-lockfile",
+    "build": "pnpm run test && pnpm licenses:check && pnpm run package"
+  },
+  "devDependencies": {
+    "@vscode/vsce": "^3.9.2"
+  }
+}

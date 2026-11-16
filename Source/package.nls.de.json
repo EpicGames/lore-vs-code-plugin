@@ -1,0 +1,21 @@
+{
+  "lore-vs-code.description": "Lore für Visual Studio Code",
+  "lore-vs-code.commands.auth": "Authentifizieren",
+  "lore-vs-code.commands.stage": "Lokale Änderungen vormerken",
+  "lore-vs-code.commands.unstage": "Lokale Änderungen nicht mehr vormerken",
+  "lore-vs-code.commands.stage-all": "Alle lokalen Änderungen vormerken",
+  "lore-vs-code.commands.unstage-all": "Alle lokalen Änderungen nicht mehr vormerken",
+  "lore-vs-code.commands.stage-all-group": "Alle lokalen Änderungen in dieser Gruppe vormerken",
+  "lore-vs-code.commands.unstage-all-group": "Alle lokalen Änderungen in dieser Gruppe nicht mehr vormerken",
+  "lore-vs-code.commands.stage-all-folder": "Lokale Änderungen in diesem Ordner vormerken",
+  "lore-vs-code.commands.unstage-all-folder": "Lokale Änderungen in diesem Ordner nicht mehr vormerken",
+  "lore-vs-code.commands.commit": "Vorgemerkte Änderungen committen",
+  "lore-vs-code.commands.push": "Committierte Änderungen senden",
+  "lore-vs-code.commands.pull": "Mit neuester Revision synchronisieren",
+  "lore-vs-code.commands.history": "Revisionsverlauf abrufen",
+  "lore-vs-code.commands.go-to-file": "Datei öffnen",
+  "lore-vs-code.config.title": "Lore",
+  "lore-vs-code.config.enabled": "Lore einschalten",
+  "lore-vs-code.config.developerOptions": "Erweiterte Einstellungen festlegen",
+  "lore-vs-code.views.commits": "Revisionsverlauf"
+}

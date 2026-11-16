@@ -1,0 +1,21 @@
+{
+  "lore-vs-code.description": "Lore para Visual Studio Code",
+  "lore-vs-code.commands.auth": "Autenticar",
+  "lore-vs-code.commands.stage": "Adicionar alterações locais à área de preparo",
+  "lore-vs-code.commands.unstage": "Remover alterações locais da área de preparo",
+  "lore-vs-code.commands.stage-all": "Adicionar todas as alterações locais à área de preparo",
+  "lore-vs-code.commands.unstage-all": "Remover todas alterações locais da área de preparo",
+  "lore-vs-code.commands.stage-all-group": "Adicionar todas as alterações locais à área de preparo neste grupo",
+  "lore-vs-code.commands.unstage-all-group": "Remover todas as alterações locais da área de preparo neste grupo",
+  "lore-vs-code.commands.stage-all-folder": "Adicionar alterações locais à área de preparo nesta pasta",
+  "lore-vs-code.commands.unstage-all-folder": "Remover alterações locais da área de preparo nesta pasta",
+  "lore-vs-code.commands.commit": "Confirmar alterações na área de preparo",
+  "lore-vs-code.commands.push": "Enviar alterações confirmadas",
+  "lore-vs-code.commands.pull": "Sincronizar com a revisão mais recente",
+  "lore-vs-code.commands.history": "Obter histórico de revisões",
+  "lore-vs-code.commands.go-to-file": "Abrir arquivo",
+  "lore-vs-code.config.title": "Lore",
+  "lore-vs-code.config.enabled": "Habilitar Lore",
+  "lore-vs-code.config.developerOptions": "Ajustar configurações avançadas",
+  "lore-vs-code.views.commits": "Histórico de revisões"
+}

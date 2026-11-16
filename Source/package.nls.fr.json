@@ -1,0 +1,21 @@
+{
+  "lore-vs-code.description": "Lore pour Visual Studio Code",
+  "lore-vs-code.commands.auth": "Authentifier",
+  "lore-vs-code.commands.stage": "Indexer des modifications locales",
+  "lore-vs-code.commands.unstage": "Désindexer des modifications locales",
+  "lore-vs-code.commands.stage-all": "Indexer toutes les modifications locales",
+  "lore-vs-code.commands.unstage-all": "Désindexer toutes les modifications locales",
+  "lore-vs-code.commands.stage-all-group": "Indexer toutes les modifications locales dans ce groupe",
+  "lore-vs-code.commands.unstage-all-group": "Désindexer toutes les modifications locales dans ce groupe",
+  "lore-vs-code.commands.stage-all-folder": "Indexer les modifications locales dans ce dossier",
+  "lore-vs-code.commands.unstage-all-folder": "Désindexer les modifications locales dans ce dossier",
+  "lore-vs-code.commands.commit": "Valider les modifications indexées",
+  "lore-vs-code.commands.push": "Envoyer les modifications validées",
+  "lore-vs-code.commands.pull": "Synchroniser avec la dernière révision",
+  "lore-vs-code.commands.history": "Obtenir l'historique des révisions",
+  "lore-vs-code.commands.go-to-file": "Ouvrir le fichier",
+  "lore-vs-code.config.title": "Lore",
+  "lore-vs-code.config.enabled": "Activer Lore",
+  "lore-vs-code.config.developerOptions": "Définir des paramètres avancés",
+  "lore-vs-code.views.commits": "Historique des révisions"
+}

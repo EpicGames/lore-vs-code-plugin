@@ -1,0 +1,14 @@
+{
+  "product": {
+    "name": "Lore for Visual Studio Code"
+  },
+
+  "pnpm": {
+    "filter": ".",
+    "cwd": "Source",
+    "bundleOutputPath": "Source/THIRD_PARTY_LICENSES.txt",
+    "ignoredDependencies": [],
+    "ignoredPrefixes": ["@types/", "@lore-vcs/"],
+    "includeDevDependencies": ["@epicgames/eds-icons"]
+  }
+}

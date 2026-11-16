@@ -1,0 +1,113 @@
+# SPDX-FileCopyrightText: 2026 Epic Games, Inc.
+# SPDX-License-Identifier: MIT
+
+# Lints, tests and packages the extension on GitHub-hosted runners. This workflow needs no
+# secrets: every dependency, including the native @lore-vcs/sdk, comes from the public npm
+# registry.
+name: CI
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read # Check out the source to lint it
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # pnpm records a tarball URL in the lockfile when a package was resolved through a
+      # registry with a non-standard layout, such as a private mirror. Those URLs are not
+      # reachable from here, so fail with an explanation instead of a download error.
+      - name: Check that the lockfiles resolve from the public npm registry
+        run: |
+          if grep -nE 'tarball: https?://' pnpm-lock.yaml Source/pnpm-lock.yaml \
+            | grep -v 'tarball: https://registry.npmjs.org/'; then
+            echo "::error::A lockfile pins a tarball outside registry.npmjs.org. Remove the 'tarball:' field from those entries; pnpm then resolves them from the configured registry and checks the same integrity hash."
+            exit 1
+          fi
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      # VS Code 1.101, the minimum this extension supports, runs extensions on Node.js 22.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: |
+            pnpm-lock.yaml
+            Source/pnpm-lock.yaml
+
+      - name: Install
+        run: pnpm -C Source install --frozen-lockfile
+
+      - name: ESLint
+        run: pnpm -C Source lint
+
+      - name: Prettier
+        run: pnpm -C Source exec prettier --check "src/**/*.ts"
+
+      - name: TypeScript
+        run: pnpm -C Source exec tsc -p ./ --noEmit
+
+  # The native @lore-vcs/sdk ships a binary per platform, and the tests load it, so the tests
+  # run on each platform the extension is built for.
+  build:
+    name: build (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read # Check out the source to build it
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, target: linux-x64 }
+          - { os: ubuntu-24.04-arm, target: linux-arm64 }
+          - { os: macos-latest, target: darwin-arm64 }
+          - { os: windows-latest, target: win32-x64 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: |
+            pnpm-lock.yaml
+            Source/pnpm-lock.yaml
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Test
+        run: pnpm test
+
+      - name: Check bundled third-party licenses
+        run: pnpm licenses:check
+
+      - name: Package
+        run: pnpm package --target ${{ matrix.target }}
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lore-vs-code-plugin-${{ matrix.target }}
+          path: Source/*.vsix
+          if-no-files-found: error
+          retention-days: 14

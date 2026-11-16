@@ -1,0 +1,21 @@
+{
+  "lore-vs-code.description": "Lore per Visual Studio Code",
+  "lore-vs-code.commands.auth": "Autentica",
+  "lore-vs-code.commands.stage": "Esegui lo stage delle modifiche locali",
+  "lore-vs-code.commands.unstage": "Annulla lo stage delle modifiche locali",
+  "lore-vs-code.commands.stage-all": "Esegui lo stage di tutte le modifiche locali",
+  "lore-vs-code.commands.unstage-all": "Annulla lo stage di tutte le modifiche locali",
+  "lore-vs-code.commands.stage-all-group": "Esegui lo stage di tutte le modifiche locali in questo gruppo",
+  "lore-vs-code.commands.unstage-all-group": "Annulla lo stage di tutte le modifiche locali in questo gruppo",
+  "lore-vs-code.commands.stage-all-folder": "Esegui lo stage delle modifiche locali in questa cartella",
+  "lore-vs-code.commands.unstage-all-folder": "Annulla lo stage delle modifiche locali in questa cartella",
+  "lore-vs-code.commands.commit": "Esegui il commit delle modifiche preparate",
+  "lore-vs-code.commands.push": "Spingi le modifiche con i commit",
+  "lore-vs-code.commands.pull": "Sincronizza con l'ultima revisione",
+  "lore-vs-code.commands.history": "Ottieni la cronologia delle revisioni",
+  "lore-vs-code.commands.go-to-file": "Apri file",
+  "lore-vs-code.config.title": "Lore",
+  "lore-vs-code.config.enabled": "Abilita Lore",
+  "lore-vs-code.config.developerOptions": "Imposta le impostazioni avanzate",
+  "lore-vs-code.views.commits": "Cronologia revisioni"
+}
