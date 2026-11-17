@@ -2,7 +2,7 @@
   "name": "lore-vs-code-plugin",
   "displayName": "Lore",
   "description": "%lore-vs-code.description%",
-  "version": "0.13.1-nightly",
+  "version": "0.14.1-nightly",
   "publisher": "epicgames",
   "author": {
     "name": "Epic Games, Inc."
@@ -712,7 +712,7 @@
     "vitest": "^3.2.2"
   },
   "dependencies": {
-    "@lore-vcs/sdk": "0.13.0"
+    "@lore-vcs/sdk": "0.14.0"
   },
   "packageManager": "pnpm@10.11.1"
 }

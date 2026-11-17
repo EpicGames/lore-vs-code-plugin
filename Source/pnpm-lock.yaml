@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       '@lore-vcs/sdk':
-        specifier: 0.13.0
-        version: 0.13.0
+        specifier: 0.14.0
+        version: 0.14.0
     devDependencies:
       '@epicgames/eds-icons':
         specifier: ^1.41.0
@@ -272,33 +272,33 @@ packages:
   '@keyv/serialize@1.1.1':
     resolution: {integrity: sha512-dXn3FZhPv0US+7dtJsIi2R+c7qWYiReoEh5zUntWCf4oSpMNib8FDhSoed6m3QyZdx5hK7iLFkYk3rNxwt8vTA==}
 
-  '@lore-vcs/sdk-amd64-unknown-linux@0.13.0':
-    resolution: {integrity: sha512-JFhwsmyARy1LhB0g19XFDqHIk71mI4or5WAZa8i1z02k82akk/f4ckWlpIAG9FRQ9tf0FLf9kgGNm0ZJRzkWSA==}
+  '@lore-vcs/sdk-amd64-unknown-linux@0.14.0':
+    resolution: {integrity: sha512-EwbhmCHiMmDk0TWQtAJnkyVeJY+v5N0NG/3mvLV5wyQkz2a8fqCEUPw1D6378T0GK7yw/1E0hhuFhzD7Q28Uzg==}
     cpu: [x64]
     os: [linux]
 
-  '@lore-vcs/sdk-amd64-unknown-windows@0.13.0':
-    resolution: {integrity: sha512-EoO072CEG1HTLN+vJP8vUn0TJFh0l7IIhWHKy2wBI2dfRkulYQsa1xQFhLWnhcMEmIkxJT7odBp7F6ftZCv8XA==}
+  '@lore-vcs/sdk-amd64-unknown-windows@0.14.0':
+    resolution: {integrity: sha512-v1XLgBwkgweUo8jzoBPLrGFebH7AW2xN4Z3JYqySetHQiFGehC/YzULr621ZYAkeag1WgVhHGJrzJsFuHWCa2Q==}
     cpu: [x64]
     os: [win32]
 
-  '@lore-vcs/sdk-arm64-apple-darwin@0.13.0':
-    resolution: {integrity: sha512-fGr3NrGHsbwxY1hL6t7cfwTJIMQUbv6jd6Fdsc7Rud87nbOYlgx6NmaPitx0KZblKNdE2Cr/82mmIvg/JTy6Uw==}
+  '@lore-vcs/sdk-arm64-apple-darwin@0.14.0':
+    resolution: {integrity: sha512-ayqfaKzWcI18hBJIylOrfh66HsdrJd95pgR1Y7Z5a7fGRI7fuRoe+r/fbtwiiSec+snwY27ZD/n/stW/6Kco2g==}
     cpu: [arm64]
     os: [darwin]
 
-  '@lore-vcs/sdk-arm64-graviton-linux@0.13.0':
-    resolution: {integrity: sha512-C7kpYny5ol5fWg1EpN5HgsrQUyo4lsKyCY1WWYO4freUn6e/iF6XdvBb0NCxAaXt97BiKOPo1hVNvNw8n5/9ig==}
+  '@lore-vcs/sdk-arm64-graviton-linux@0.14.0':
+    resolution: {integrity: sha512-5+wFruc4c3P22qjHnCjGvvlmxdqr8FFErjugCoFPBiwsTVdxnj5rzGtxkQhwz2jed8hnTd2fK2qVWD9J0BryIw==}
     cpu: [arm64]
     os: [linux]
 
-  '@lore-vcs/sdk-arm64-unknown-linux@0.13.0':
-    resolution: {integrity: sha512-YmX1Shx9UmFDSr1FlHPLIbbecpCwMaxKKMUTTgGqCcCKJunuY8Wk5OQRg5tk59IuIy5ISVGG7KxDM5iXqsDpYA==}
+  '@lore-vcs/sdk-arm64-unknown-linux@0.14.0':
+    resolution: {integrity: sha512-lRUy0Pn/df5jUM8+o5OjYJgaVDaVbFgZ0P0rrQ8KzDKlw4rsFZdP8wY5+vIHWfCxaznwORkQtTfzNWTClnL5hw==}
     cpu: [arm64]
     os: [linux]
 
-  '@lore-vcs/sdk@0.13.0':
-    resolution: {integrity: sha512-sD9CpCSqIAC5xJAtz69nbfVDHnw96c2sNgWXa+vEJmI4u1CNCYLHvNP79hnxwVGs6QI2IAL1uvPy1g6pxN9qBQ==}
+  '@lore-vcs/sdk@0.14.0':
+    resolution: {integrity: sha512-SunqIjjLlfqvqX3UgJ/QaTCFIiQhho3xE/rKHO+VUovKOj6sclA3W9a5YzTjYbyaPm5cAD0m9PxASpbM/3xYZw==}
 
   '@resvg/resvg-wasm@2.6.2':
     resolution: {integrity: sha512-FqALmHI8D4o6lk/LRWDnhw95z5eO+eAa6ORjVg09YRR7BkcM6oPHU9uyC0gtQG5vpFLvgpeU4+zEAz2H8APHNw==}
@@ -1179,30 +1179,30 @@ snapshots:
 
   '@keyv/serialize@1.1.1': {}
 
-  '@lore-vcs/sdk-amd64-unknown-linux@0.13.0':
+  '@lore-vcs/sdk-amd64-unknown-linux@0.14.0':
     optional: true
 
-  '@lore-vcs/sdk-amd64-unknown-windows@0.13.0':
+  '@lore-vcs/sdk-amd64-unknown-windows@0.14.0':
     optional: true
 
-  '@lore-vcs/sdk-arm64-apple-darwin@0.13.0':
+  '@lore-vcs/sdk-arm64-apple-darwin@0.14.0':
     optional: true
 
-  '@lore-vcs/sdk-arm64-graviton-linux@0.13.0':
+  '@lore-vcs/sdk-arm64-graviton-linux@0.14.0':
     optional: true
 
-  '@lore-vcs/sdk-arm64-unknown-linux@0.13.0':
+  '@lore-vcs/sdk-arm64-unknown-linux@0.14.0':
     optional: true
 
-  '@lore-vcs/sdk@0.13.0':
+  '@lore-vcs/sdk@0.14.0':
     dependencies:
       koffi: 2.16.2
     optionalDependencies:
-      '@lore-vcs/sdk-amd64-unknown-linux': 0.13.0
-      '@lore-vcs/sdk-amd64-unknown-windows': 0.13.0
-      '@lore-vcs/sdk-arm64-apple-darwin': 0.13.0
-      '@lore-vcs/sdk-arm64-graviton-linux': 0.13.0
-      '@lore-vcs/sdk-arm64-unknown-linux': 0.13.0
+      '@lore-vcs/sdk-amd64-unknown-linux': 0.14.0
+      '@lore-vcs/sdk-amd64-unknown-windows': 0.14.0
+      '@lore-vcs/sdk-arm64-apple-darwin': 0.14.0
+      '@lore-vcs/sdk-arm64-graviton-linux': 0.14.0
+      '@lore-vcs/sdk-arm64-unknown-linux': 0.14.0
 
   '@resvg/resvg-wasm@2.6.2': {}
 
