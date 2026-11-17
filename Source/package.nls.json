@@ -25,6 +25,8 @@
   "lore-vs-code.config.statusPollInterval": "Interval in milliseconds for polling repository status changes (minimum 1000)",
   "lore-vs-code.views.commits": "Revision History",
   "lore-vs-code.views.fileHistory": "File History",
+  "lore-vs-code.commands.file-audit": "File Audit",
+  "lore-vs-code.commands.show-changes": "Show Changes",
   "lore-vs-code.views.branches": "Branches",
   "lore-vs-code.views.branchDiff": "Branch Diff",
   "lore-vs-code.commands.branch-diff": "Compare active branch to this branch",

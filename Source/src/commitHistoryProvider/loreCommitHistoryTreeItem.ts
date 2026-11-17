@@ -35,6 +35,22 @@ export interface LoreCommitHistoryTreeItemOptions {
   showDate?: boolean;
 }
 
+/** `viewItem` of a file entry in either history view. */
+export const REVISION_FILE_CONTEXT = "loreRevisionFile";
+/** A file entry with content at its revision; a deletion has none to audit. */
+export const AUDITABLE_REVISION_FILE_CONTEXT = "loreRevisionFile.auditable";
+
+const markRevisionFile = (
+  item: LoreCommitHistoryTreeItem,
+  asset: LoreRevisionAsset
+) => {
+  item.contextValue =
+    asset.type === LoreChangeType.DELETE
+      ? REVISION_FILE_CONTEXT
+      : AUDITABLE_REVISION_FILE_CONTEXT;
+  return item;
+};
+
 export enum LoreCommitHistoryTreeItemType {
   REVISION,
   CHANGE,
@@ -278,7 +294,7 @@ export class LoreCommitHistoryTreeItem extends TreeItem {
           .then((assets) => {
             this.children = assets.map((asset, idx) => {
               const { name, extension } = parseAssetName(asset);
-              return new LoreCommitHistoryTreeItem(
+              const item = new LoreCommitHistoryTreeItem(
                 name,
                 TreeItemCollapsibleState.None,
                 LoreCommitHistoryTreeItemType.CHANGE,
@@ -291,6 +307,7 @@ export class LoreCommitHistoryTreeItem extends TreeItem {
                   iconPath: overlay.fileExtensionIconPaths[extension],
                 }
               );
+              return markRevisionFile(item, asset);
             });
             resolve(
               this.filterChildrenByFileExtension(
@@ -313,7 +330,7 @@ export class LoreCommitHistoryTreeItem extends TreeItem {
           .assetHistory(filePath)
           .then((assets) => {
             this.children = assets.map((asset, idx) => {
-              return new LoreCommitHistoryTreeItem(
+              const item = new LoreCommitHistoryTreeItem(
                 extractFirstRow(asset.revisionMessage ?? "") || asset.revision,
                 TreeItemCollapsibleState.None,
                 LoreCommitHistoryTreeItemType.CHANGE,
@@ -331,6 +348,7 @@ export class LoreCommitHistoryTreeItem extends TreeItem {
                   showDate: true,
                 }
               );
+              return markRevisionFile(item, asset);
             });
             resolve(this.children);
           })
@@ -363,6 +381,10 @@ export class LoreCommitHistoryTreeItem extends TreeItem {
         .getLoreProvider()
         .getRelativeDateTimeStr(this.revision?.date);
     }
+  }
+
+  public getAsset(): LoreRevisionAsset | null {
+    return this.asset;
   }
 
   public getChildrenArray() {

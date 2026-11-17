@@ -38,5 +38,22 @@
 	"File: {0}\nChange type: {1}\nName: {2}\nDate: {3}\nSize: {4}\nClass: {5}\n": "File: {0}\nChange type: {1}\nName: {2}\nDate: {3}\nSize: {4}\nClass: {5}\n",
 	"Are you sure you want to revert all local changes?": "Are you sure you want to revert all local changes?",
 	"Are you sure you want to revert the selected changes?": "Are you sure you want to revert the selected changes?",
-	"Revert": "Revert"
+	"Revert": "Revert",
+	"Not committed": "Not committed",
+	"Older than the audited history": "Older than the audited history",
+	"History obliterated": "History obliterated",
+	"Binary content in history": "Binary content in history",
+	"Linked repository unavailable": "Linked repository unavailable",
+	"Content unavailable": "Content unavailable",
+	"Unresolved": "Unresolved",
+	"File audit is only available for files committed at the audited revision: {0}": "File audit is only available for files committed at the audited revision: {0}",
+	"Auditing {0}": "Auditing {0}",
+	"File audit failed: {0}": "File audit failed: {0}",
+	"Revision {0}": "Revision {0}",
+	"File audit, read-only": "File audit, read-only",
+	"{0} (linked repository)": "{0} (linked repository)",
+	"From linked repository {0}": "From linked repository {0}",
+	"Starting over after sign-in": "Starting over after sign-in",
+	"Audit cancelled": "Audit cancelled",
+	"Audit failed": "Audit failed"
 }

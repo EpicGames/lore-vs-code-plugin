@@ -11,9 +11,12 @@ import {
   LoreBranchDiff,
   LoreChange,
   LoreChangeType,
+  LoreFileAuditRange,
+  LoreReloggedInError,
   LoreRepositoryState,
   LoreRevision,
   LoreRevisionAsset,
+  LoreRevisionDetails,
   LoreRevisionObject,
 } from "./loreProvider";
 import { enableFeatureFlags, errorMessage } from "../util/util";
@@ -24,14 +27,20 @@ import {
   mergePersonalBranchDiffWithLoreStatus,
   parseBranchDiff,
   parseBranchList,
+  parseFileAuditRange,
   parseLoreFileHistory,
   parseLoreHistory,
   parseLoreStatus,
   parsePersonalBranchDiff,
+  parseRevisionDetails,
   parseRevisionDiff,
   refreshHistory,
 } from "./loreLibParsers";
-import { filterEvents, LoreFilteredResults } from "../util/loreAsyncIterator";
+import {
+  filterEvents,
+  logLoreLibEvent,
+  LoreFilteredResults,
+} from "../util/loreAsyncIterator";
 import { isExtensionDisposing } from "../util/extensionGlobalState";
 import { getResourceDiagnostics } from "../util/resourceDiagnostics";
 import {
@@ -100,6 +109,14 @@ export const resubscribeDelayMs = (errorBackoutCount: number): number =>
 export const ERR_NOT_AUTHORIZED = 7;
 export const ERR_NOT_AUTHENTICATED = 12;
 
+/**
+ * `maxRevisions` that walks the file's whole history. Lore's default stops after 100
+ * revisions of the file, which leaves the oldest lines of an often edited file without
+ * an author; an audit is started on purpose and streams its results, so it can run
+ * longer.
+ */
+export const AUDIT_WHOLE_HISTORY = 0xffffffff;
+
 // Lore library log config needs to be done globally only once per session:
 let logConfigDone = false;
 
@@ -107,6 +124,7 @@ class LoreAuthError extends Error {}
 
 export class LoreLibProvider extends LoreProviderBase {
   private callsInFlight = 0;
+  private backgroundCalls = new Set<Promise<void>>();
   private currentBranch: LoreBranchInfoEventData | null;
   private latestRevisionHistoryBranch: string | null;
   private markHistoryStaleTimeout: ReturnType<typeof setTimeout> | null;
@@ -249,6 +267,80 @@ export class LoreLibProvider extends LoreProviderBase {
       );
     } else {
       throw new Error("Failed to call Lore");
+    }
+  }
+
+  /**
+   * Streams a read-only call without marking the provider busy, so a slow call does not
+   * disable the write commands or hold back status refreshes. Teardown still waits for
+   * it, because `lore.shutdown()` must not run under an in-flight call.
+   *
+   * With `handleLoginErrors`, a login error goes through the relogin flow. When the
+   * relogin succeeds, the call is retried only if no event has reached `onEvent` yet,
+   * so the caller never sees an event twice; otherwise it rejects with
+   * {@link LoreReloggedInError} and the caller has to start over. A walk that a login
+   * error ends typically still delivers its unreached lines first, so that is the
+   * usual case.
+   *
+   * Without `handleLoginErrors` the error is just thrown: each relogin attempt counts
+   * towards {@link MAX_LOGIN_FAILURE_COUNT}, so a burst of parallel lookups failing
+   * together would otherwise disable every Lore call in one go.
+   *
+   * Non-fatal ERROR events are logged rather than passed on.
+   */
+  private async callLoreLibInBackground(
+    opName: string,
+    callFn: () => AsyncIterable<LoreEvent>,
+    onEvent: (event: LoreEvent) => void,
+    {
+      handleLoginErrors,
+      stillWanted = () => true,
+    }: { handleLoginErrors: boolean; stillWanted?: () => boolean }
+  ): Promise<void> {
+    if (this.loginFailures > MAX_LOGIN_FAILURE_COUNT) {
+      throw new LoreAuthError(
+        "Login failed too many times, Lore calls disabled."
+      );
+    }
+    if (this.isDisposing || isExtensionDisposing()) {
+      throw new Error("Shutting down, not executing new commands");
+    }
+    const delivered = { any: false };
+    const call = getResourceDiagnostics().measure(opName, async () => {
+      for await (const event of callFn()) {
+        if (event.tag === LoreEventTag.LOG) {
+          logLoreLibEvent(event, this.logger);
+        } else if (event.tag === LoreEventTag.ERROR) {
+          this.logger.debug(`${opName} error event`, event.data);
+        } else if (
+          event.tag !== LoreEventTag.COMPLETE &&
+          event.tag !== LoreEventTag.END
+        ) {
+          delivered.any = true;
+          onEvent(event);
+        }
+      }
+    });
+    this.backgroundCalls.add(call);
+    try {
+      await call;
+    } catch (e) {
+      if (handleLoginErrors && this.isLoginError(e)) {
+        const relogged = await this.handleLoginError(e);
+        // The relogin can wait on the user, who may have given up on the call meanwhile.
+        if (relogged && !delivered.any && stillWanted()) {
+          return this.callLoreLibInBackground(opName, callFn, onEvent, {
+            handleLoginErrors,
+            stillWanted,
+          });
+        }
+        if (relogged) {
+          throw new LoreReloggedInError(errorMessage(e));
+        }
+      }
+      throw e;
+    } finally {
+      this.backgroundCalls.delete(call);
     }
   }
 
@@ -1273,6 +1365,85 @@ export class LoreLibProvider extends LoreProviderBase {
     this.logger.debug("fileWrite end", writeRes);
   }
 
+  async fileAudit(
+    absolutePath: string,
+    revision: string,
+    onRange: (range: LoreFileAuditRange) => void,
+    stillWanted?: () => boolean
+  ): Promise<void> {
+    this.logger.debug("fileAudit", absolutePath, revision);
+    await this.callLoreLibInBackground(
+      "fileAudit",
+      () =>
+        lore
+          // The library resolves a relative path against the process working
+          // directory, not the repository.
+          .fileAudit(this.globalArgs(), {
+            path: absolutePath,
+            revision,
+            maxRevisions: AUDIT_WHOLE_HISTORY,
+          })
+          .asyncIter(),
+      (event) => {
+        if (event.tag === LoreEventTag.FILE_AUDIT) {
+          onRange(parseFileAuditRange(event.data));
+        }
+      },
+      { handleLoginErrors: true, stillWanted }
+    );
+    this.logger.debug("fileAudit end", absolutePath);
+  }
+
+  async revisionDetails(revision: string): Promise<LoreRevisionDetails> {
+    const events: LoreEvent[] = [];
+    await this.callLoreLibInBackground(
+      "revisionInfo:details",
+      () =>
+        lore
+          // The revision's own metadata arrives without `metadata`, which adds an event
+          // per changed file: thousands, for a large asset commit.
+          .revisionInfo(this.globalArgs(), { revision })
+          .asyncIter(),
+      (event) => {
+        if (
+          event.tag === LoreEventTag.REVISION_INFO ||
+          event.tag === LoreEventTag.METADATA
+        ) {
+          events.push(event);
+        }
+      },
+      // One audit runs many of these in parallel; the audit call itself handles relogin.
+      { handleLoginErrors: false }
+    );
+    const details = parseRevisionDetails(events);
+    if (!details) {
+      throw new Error(`No revision info for ${revision}`);
+    }
+    return details;
+  }
+
+  async userDisplayNames(userIds: string[]): Promise<Map<string, string>> {
+    const names = new Map<string, string>();
+    if (userIds.length === 0) {
+      return names;
+    }
+    try {
+      await this.callLoreLibInBackground(
+        "authUserInfo",
+        () => lore.authUserInfo(this.globalArgs(), { userIds }).asyncIter(),
+        (event) => {
+          if (event.tag === LoreEventTag.AUTH_USER_INFO && event.data.name) {
+            names.set(event.data.id, event.data.name);
+          }
+        },
+        { handleLoginErrors: false }
+      );
+    } catch (e) {
+      this.logger.debug("authUserInfo error: " + errorMessage(e));
+    }
+    return names;
+  }
+
   async login(options?: ExecLoreOptions): Promise<boolean> {
     this.logger.debug("authLogin");
     const loginRes = await this.callLoreLib(
@@ -1599,6 +1770,7 @@ export class LoreLibProvider extends LoreProviderBase {
 
   async teardownAsync(): Promise<void> {
     await super.teardownAsync();
+    await Promise.allSettled(this.backgroundCalls);
     if (this.remoteChangeMonitoringPromise) {
       // Only wait for the subscription to settle. Failure (e.g. offline,
       // where notifications are unavailable) is already logged and handled

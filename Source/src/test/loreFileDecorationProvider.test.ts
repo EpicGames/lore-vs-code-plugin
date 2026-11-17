@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Uri } from "vscode";
 import { LoreFileDecorationProvider } from "../fileDecorationProvider/loreFileDecorationProvider";
 import { LoreChangeType } from "../loreProvider/loreProvider";
-import { loreUri } from "../util/loreUri";
+import { loreUri, loreUriAuditParam } from "../util/loreUri";
 import { createNullLogger } from "./vscodeMock";
 import { makeOfflineRepo, OfflineRepo } from "./fixtures/offlineRepo";
 import {
@@ -117,5 +117,15 @@ describe("LoreFileDecorationProvider", () => {
       noToken
     )) as any;
     expect(decoration?.badge).toBe("D");
+  });
+
+  it("marks a file audit document with the audit badge", async () => {
+    const uri = loreUri(repoId, "a.verse", "rev", [loreUriAuditParam]);
+    const decoration = (await decorator.provideFileDecoration(
+      uri as any,
+      noToken
+    )) as any;
+    expect(decoration?.badge).toBe("AU");
+    expect(decoration?.color.id).toBe("loreDecoration.audit");
   });
 });

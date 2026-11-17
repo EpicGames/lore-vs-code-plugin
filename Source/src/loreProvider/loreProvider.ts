@@ -148,6 +148,53 @@ export type LoreRemoteChangeMonitorEventCallback = (
   previousChange: LoreRemoteChangeMonitorEvent | null
 ) => void;
 
+/** Mirrors the library's `LoreFileAuditOutcome`. */
+export enum LoreFileAuditOutcome {
+  ATTRIBUTED = "attributed",
+  UNCOMMITTED = "uncommitted",
+  BUDGET_EXHAUSTED = "budgetExhausted",
+  OBLITERATED = "obliterated",
+  BINARY_IN_HISTORY = "binaryInHistory",
+  LINK_UNAVAILABLE = "linkUnavailable",
+  CONTENT_UNAVAILABLE = "contentUnavailable",
+  UNRESOLVED = "unresolved",
+}
+
+/**
+ * A run of consecutive lines that share one attribution. Ranges arrive most recently
+ * changed first, not in line order, and never overlap.
+ */
+export interface LoreFileAuditRange {
+  /** 1-based. */
+  lineFirst: number;
+  /** 1-based, inclusive. */
+  lineLast: number;
+  /**
+   * The repository the range came from. A walk that follows the file into a linked
+   * repository reports that repository, whose revisions the current one cannot look up.
+   */
+  repository: string;
+  outcome: LoreFileAuditOutcome;
+  /** Set only for {@link LoreFileAuditOutcome.ATTRIBUTED}. */
+  revision?: string;
+}
+
+export interface LoreRevisionDetails {
+  hash: string;
+  revisionNumber: number;
+  /** User id from the revision metadata; resolve it with `userDisplayNames`. */
+  authorId?: string;
+  date?: Date;
+  message?: string;
+}
+
+/**
+ * A walk ended on a login error after it had delivered ranges, and the relogin that
+ * followed succeeded. The delivered ranges are what the walk reached before failing,
+ * so the caller should drop them and start over.
+ */
+export class LoreReloggedInError extends Error {}
+
 export interface ExecLoreOptions {
   retryWithBackoff?: number;
   preferOffline?: boolean;
@@ -251,6 +298,41 @@ export interface LoreProvider extends Disposable {
     revision: string,
     options?: ExecLoreOptions
   ): Promise<LoreRevisionObject>;
+
+  /**
+   * Attribute each line of `absolutePath` at `revision` to the revision that last
+   * changed it, calling `onRange` as each range resolves. An empty `revision` audits
+   * the file on disk, reporting local edits as uncommitted. Walks the file's whole
+   * history, so every committed line resolves to a revision unless its history is
+   * unavailable.
+   *
+   * Does not mark the provider busy: the walk can take tens of seconds and only reads.
+   * The native walk cannot be cancelled, so a caller that loses interest has to ignore
+   * further ranges itself.
+   *
+   * A login error starts a relogin. When it succeeds, no range had arrived and
+   * `stillWanted` (asked after the relogin, which can wait on the user) says so, the
+   * walk is retried here; otherwise this rejects with {@link LoreReloggedInError}.
+   */
+  fileAudit(
+    absolutePath: string,
+    revision: string,
+    onRange: (range: LoreFileAuditRange) => void,
+    stillWanted?: () => boolean
+  ): Promise<void>;
+
+  /**
+   * Like {@link fileAudit}, does not mark the provider busy. Unlike it, a login error
+   * is thrown without starting a relogin: callers run many of these in parallel.
+   */
+  revisionDetails(revision: string): Promise<LoreRevisionDetails>;
+
+  /**
+   * Display names keyed by user id. Ids the auth service does not know are left out,
+   * and on failure, a login error included, the map is empty. Does not mark the
+   * provider busy or start a relogin.
+   */
+  userDisplayNames(userIds: string[]): Promise<Map<string, string>>;
 
   login(options?: ExecLoreOptions): Promise<boolean>;
 

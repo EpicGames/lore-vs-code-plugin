@@ -21,6 +21,19 @@ const addEventByType = <K extends LoreEventTag>(
   (eventsByType[tag] ??= []).push(event);
 };
 
+export const logLoreLibEvent = (
+  event: LoreEventTagLoreEventMap[LoreEventTag.LOG],
+  logger: LogOutputChannel
+) => {
+  if (event.data.level === LoreLogLevel.ERROR) {
+    logger.debug(LORE_LIB_MESSAGE_PREFIX, event);
+  } else if (event.data.level === LoreLogLevel.WARN) {
+    logger.warn(LORE_LIB_MESSAGE_PREFIX, event);
+  } else {
+    logger.trace(LORE_LIB_MESSAGE_PREFIX, event);
+  }
+};
+
 export interface LoreFilteredResults {
   eventsByType: LoreEventsByType;
   events: LoreEvent[];
@@ -43,13 +56,7 @@ export const filterEvents = async (
     switch (event.tag) {
       case LoreEventTag.LOG:
         if (logger) {
-          if (event.data.level === LoreLogLevel.ERROR) {
-            logger.debug(LORE_LIB_MESSAGE_PREFIX, event);
-          } else if (event.data.level === LoreLogLevel.WARN) {
-            logger.warn(LORE_LIB_MESSAGE_PREFIX, event);
-          } else {
-            logger.trace(LORE_LIB_MESSAGE_PREFIX, event);
-          }
+          logLoreLibEvent(event, logger);
         }
         break;
       case LoreEventTag.COMPLETE:

@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Epic Games, Inc.
 // SPDX-License-Identifier: MIT
+import * as path from "path";
 import * as vscode from "vscode";
 import { LoreSourceControl } from "../sourceControlProvider/loreSourceControl";
 import { LoreDocumentContentProvider } from "../documentContentProvider/loreDocumentContentProvider";
@@ -16,6 +17,7 @@ import { LoreBranchDiffProvider } from "../branchListProvider/loreBranchDiffProv
 import { LoreBranchDiffTreeItem } from "../branchListProvider/loreBranchDiffTreeItem";
 import { getResourceDiagnostics } from "../util/resourceDiagnostics";
 import { overlay } from "../overlay/overlay";
+import { LoreFileAuditController } from "../blame/loreFileAuditController";
 import {
   ExtraCommandContext,
   LoreVSCodeCommand,
@@ -33,6 +35,7 @@ export interface LoreCommandDeps extends ExtraCommandContext {
   loreDocumentContentProvider: LoreDocumentContentProvider;
   loreAssetHistoryProvider: LoreAssetHistoryProvider;
   loreBranchDiffProvider: LoreBranchDiffProvider;
+  loreFileAuditController: LoreFileAuditController;
   loreCommitHistoryTreeView: vscode.TreeView<LoreCommitHistoryNode>;
   loreAssetHistoryTreeView: vscode.TreeView<LoreCommitHistoryTreeItem>;
   loreBranchDiffTreeView: vscode.TreeView<LoreBranchDiffTreeItem>;
@@ -60,6 +63,28 @@ async function pickFile(
   }
   const file = selected[0];
   return file;
+}
+
+/** `file` is the explorer selection; without one the user picks a file. */
+async function fileWithSourceControl(
+  file?: vscode.Uri
+): Promise<{ file: vscode.Uri; sourceControl: LoreSourceControl } | undefined> {
+  const selectedFile = file ?? (await pickFile());
+  if (!selectedFile) {
+    deps.logger.debug("No selectedFile", selectedFile);
+    return;
+  }
+  const workspace = vscode.workspace.getWorkspaceFolder(selectedFile);
+  if (!workspace) {
+    return;
+  }
+  const sourceControl =
+    deps.folderLoreSourceControlMap.get(workspace.uri.toString()) ||
+    (await deps.pickSourceControl());
+  if (!sourceControl) {
+    return;
+  }
+  return { file: selectedFile, sourceControl };
 }
 
 async function pickFileRevision(
@@ -397,29 +422,62 @@ const loreVSCodeCommands: LoreVSCodeCommand[] = [
   },
   {
     name: "extension.lore-vs-code.file-history",
-    fn: async (file: vscode.Uri) => {
-      const selectedFile = file ?? (await pickFile());
-      if (!selectedFile) {
-        deps.logger.debug("No selectedFile", selectedFile);
-        return;
-      }
-      const workspace = vscode.workspace.getWorkspaceFolder(selectedFile);
-      if (!workspace) {
-        return;
-      }
-      const sourceControl =
-        deps.folderLoreSourceControlMap.get(workspace.uri.toString()) ||
-        (await deps.pickSourceControl());
-      if (!sourceControl) {
+    fn: async (file?: vscode.Uri) => {
+      const selected = await fileWithSourceControl(file);
+      if (!selected) {
         return;
       }
       deps.loreAssetHistoryProvider.emitFilePathChanged(
-        selectedFile.fsPath,
-        sourceControl,
+        selected.file.fsPath,
+        selected.sourceControl,
         vscode.TreeItemCollapsibleState.Expanded
       );
       vscode.commands.executeCommand("workbench.scm.focus");
       revealTreeRoot(deps.loreAssetHistoryTreeView);
+    },
+  },
+  {
+    name: "extension.lore-vs-code.file-audit",
+    fn: async (file?: vscode.Uri) => {
+      const selected = await fileWithSourceControl(file);
+      if (!selected) {
+        return;
+      }
+      await deps.loreFileAuditController.openFileAudit(
+        selected.sourceControl,
+        selected.file
+      );
+    },
+  },
+  {
+    name: "extension.lore-vs-code.show-revision-file-changes",
+    fn: async (treeItem?: LoreCommitHistoryTreeItem) => {
+      const command = treeItem?.command;
+      if (command) {
+        await vscode.commands.executeCommand(
+          command.command,
+          ...(command.arguments ?? [])
+        );
+      }
+    },
+  },
+  {
+    name: "extension.lore-vs-code.file-audit-revision",
+    fn: async (treeItem?: LoreCommitHistoryTreeItem) => {
+      const asset = treeItem?.getAsset();
+      if (!treeItem || !asset) {
+        return;
+      }
+      const sourceControl = treeItem.loreSourceControl;
+      // The path the file had at that revision, which a later move may have changed.
+      const fileUri = vscode.Uri.file(
+        path.join(sourceControl.getRepoRootPath(), asset.path)
+      );
+      await deps.loreFileAuditController.openFileAudit(
+        sourceControl,
+        fileUri,
+        asset.revision
+      );
     },
   },
   {

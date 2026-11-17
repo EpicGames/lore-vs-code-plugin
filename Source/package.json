@@ -229,6 +229,28 @@
         "category": "Lore"
       },
       {
+        "command": "extension.lore-vs-code.file-audit",
+        "title": "%lore-vs-code.commands.file-audit%",
+        "enablement": "lore.EnableRevisionDiff",
+        "category": "Lore"
+      },
+      {
+        "command": "extension.lore-vs-code.show-revision-file-changes",
+        "title": "%lore-vs-code.commands.show-changes%",
+        "enablement": "lore.EnableRevisionDiff",
+        "category": "Lore"
+      },
+      {
+        "command": "extension.lore-vs-code.file-audit-revision",
+        "title": "%lore-vs-code.commands.file-audit%",
+        "enablement": "lore.EnableRevisionDiff",
+        "category": "Lore",
+        "icon": {
+          "light": "resources/icons/light/file-audit.svg",
+          "dark": "resources/icons/dark/file-audit.svg"
+        }
+      },
+      {
         "command": "extension.lore-vs-code.diagnostics.dump",
         "title": "%lore-vs-code.commands.diagnostics.dump%",
         "category": "Lore"
@@ -410,6 +432,10 @@
         {
           "command": "extension.lore-vs-code.file-history",
           "when": "lore.activeScmId == lore"
+        },
+        {
+          "command": "extension.lore-vs-code.file-audit",
+          "when": "lore.activeScmId == lore"
         }
       ],
       "view/title": [
@@ -419,6 +445,21 @@
         }
       ],
       "view/item/context": [
+        {
+          "command": "extension.lore-vs-code.file-audit-revision",
+          "group": "inline@1",
+          "when": "viewItem == loreRevisionFile.auditable && lore.EnableRevisionDiff"
+        },
+        {
+          "command": "extension.lore-vs-code.show-revision-file-changes",
+          "group": "1_lore@1",
+          "when": "viewItem =~ /^loreRevisionFile\\b/ && lore.EnableRevisionDiff"
+        },
+        {
+          "command": "extension.lore-vs-code.file-audit-revision",
+          "group": "1_lore@2",
+          "when": "viewItem == loreRevisionFile.auditable && lore.EnableRevisionDiff"
+        },
         {
           "command": "extension.lore-vs-code.switch-branch",
           "group": "inline@1",
@@ -436,6 +477,14 @@
         }
       ],
       "commandPalette": [
+        {
+          "command": "extension.lore-vs-code.show-revision-file-changes",
+          "when": "false"
+        },
+        {
+          "command": "extension.lore-vs-code.file-audit-revision",
+          "when": "false"
+        },
         {
           "command": "extension.lore-vs-code.revert",
           "when": "false"
@@ -544,6 +593,16 @@
           "dark": "#FFA640",
           "highContrast": "#FFA640",
           "highContrastLight": "#FFA640"
+        }
+      },
+      {
+        "id": "loreDecoration.audit",
+        "description": "Color for a file opened for a file audit",
+        "defaults": {
+          "light": "#6E6E6E",
+          "dark": "#8C8C8C",
+          "highContrast": "#A7A8A9",
+          "highContrastLight": "#6E6E6E"
         }
       },
       {

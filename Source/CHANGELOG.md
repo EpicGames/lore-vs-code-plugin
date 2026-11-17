@@ -16,6 +16,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - Moved and copied files shown as their own change types, with diffs against the file they came from.
 - Revision History and File History views: browse earlier revisions of the repository or of a
   single file, and compare a file with an earlier revision.
+- File Audit: from the Lore menu in the file explorer, or for a file in the Revision History or
+  File History view, open a file as it was committed at that revision, with the author, date and message of
+  the revision that last changed each block of lines.
 - Branches view: create, switch to and archive branches, and compare the active branch with
   another branch in the Branch Diff view.
 - Editor: added, modified and deleted lines are marked in the gutter, with an inline quick diff.

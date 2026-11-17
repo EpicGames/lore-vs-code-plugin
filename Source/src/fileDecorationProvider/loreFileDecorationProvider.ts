@@ -21,6 +21,7 @@ import {
   LoreUriType,
   isLoreUriActiveBranchParam,
   isLoreUriActiveRevisionParam,
+  isLoreUriAuditParam,
   isLoreUriTypeParam,
   parseLoreUri,
 } from "../util/loreUri";
@@ -80,6 +81,13 @@ const activeRevisionDecorations: Record<string, FileDecoration> = {
 
 const activeBranchDecoration: FileDecoration = {
   color: new ThemeColor("loreDecoration.activebranch"),
+};
+
+// Not "A", which already marks an added file.
+const auditDecoration: FileDecoration = {
+  badge: "AU",
+  tooltip: l10n.t("File audit, read-only"),
+  color: new ThemeColor("loreDecoration.audit"),
 };
 
 const findMatchingDecoration = (
@@ -149,6 +157,9 @@ export class LoreFileDecorationProvider
       for (const param of loreUriParsed.params) {
         if (isLoreUriActiveBranchParam(param)) {
           return activeBranchDecoration;
+        }
+        if (isLoreUriAuditParam(param)) {
+          return auditDecoration;
         }
       }
       if (loreUriParsed.type === LoreUriType.REVISION) {

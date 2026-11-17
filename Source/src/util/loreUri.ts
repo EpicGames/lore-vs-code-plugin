@@ -138,3 +138,17 @@ export const isLoreUriActiveRevisionParam = (
 export const isLoreUriActiveBranchParam = (
   param: LoreUriParam
 ): param is LoreUriActiveBranchParam => param.key === "activeBranch";
+
+export interface LoreUriAuditParam {
+  key: "audit";
+  value: "1";
+}
+
+export const loreUriAuditParam: LoreUriAuditParam = {
+  key: "audit",
+  value: "1",
+};
+
+export const isLoreUriAuditParam = (
+  param: LoreUriParam
+): param is LoreUriAuditParam => param.key === "audit";

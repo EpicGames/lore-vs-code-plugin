@@ -1,10 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Epic Games, Inc.
 // SPDX-License-Identifier: MIT
+import * as fs from "fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { lore } from "@lore-vcs/sdk";
 import { TreeItemCollapsibleState } from "vscode";
 import { LoreAssetHistoryProvider } from "../commitHistoryProvider/loreAssetHistoryProvider";
-import { LoreCommitHistoryTreeItem } from "../commitHistoryProvider/loreCommitHistoryTreeItem";
+import {
+  AUDITABLE_REVISION_FILE_CONTEXT,
+  REVISION_FILE_CONTEXT,
+  LoreCommitHistoryTreeItem,
+} from "../commitHistoryProvider/loreCommitHistoryTreeItem";
 import { LoreLibProvider } from "../loreProvider/loreLibProvider";
 import { createNullLogger } from "./vscodeMock";
 import { makeOfflineRepo, OfflineRepo } from "./fixtures/offlineRepo";
@@ -107,5 +112,24 @@ describe("LoreAssetHistoryProvider", () => {
     await resetBranchTo(c1.hash);
 
     expect(await fileHistoryMessages()).toEqual(["c1"]);
+  });
+
+  it("marks every entry as a revision file, and all but a deletion as auditable", async () => {
+    fs.unlinkSync(file);
+    await provider.stage([file]);
+    await provider.commit("deleted");
+    await refreshLikeApp();
+
+    const [fileItem] =
+      treeProvider.getChildren() as LoreCommitHistoryTreeItem[];
+    const children =
+      (await fileItem.getChildren()) as LoreCommitHistoryTreeItem[];
+
+    expect(children.map((child) => [child.label, child.contextValue])).toEqual([
+      ["deleted", REVISION_FILE_CONTEXT],
+      ["c3", AUDITABLE_REVISION_FILE_CONTEXT],
+      ["c2", AUDITABLE_REVISION_FILE_CONTEXT],
+      ["c1", AUDITABLE_REVISION_FILE_CONTEXT],
+    ]);
   });
 });

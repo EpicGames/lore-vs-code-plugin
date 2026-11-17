@@ -20,6 +20,7 @@ import { LoreAssetHistoryProvider } from "../commitHistoryProvider/loreAssetHist
 import { initializeLoreProvider } from "../loreProvider/initializeLoreProvider";
 import { overlay } from "../overlay/overlay";
 import { RevisionFileStore } from "./revisionFileStore";
+import { LoreBlameResolver } from "../blame/loreBlame";
 import {
   DEFAULT_FILE_DIRTY_THROTTLE_MS,
   DEFAULT_STATUS_DEBOUNCE_MS,
@@ -112,6 +113,8 @@ export class LoreSourceControl implements vscode.Disposable {
   private isDisposing = false;
 
   private revisionFileStore: RevisionFileStore;
+
+  private blameResolver: LoreBlameResolver;
 
   private updateHistoryTimestampsInterval: ReturnType<typeof setInterval>;
 
@@ -298,6 +301,7 @@ export class LoreSourceControl implements vscode.Disposable {
       this.repoRootPath,
       logger
     );
+    this.blameResolver = new LoreBlameResolver(loreProvider, logger);
 
     this.monitorFocusChanges();
 
@@ -692,6 +696,10 @@ export class LoreSourceControl implements vscode.Disposable {
 
   getLoreProvider(): LoreProvider {
     return this.loreProvider;
+  }
+
+  getBlameResolver(): LoreBlameResolver {
+    return this.blameResolver;
   }
 
   getRepositoryId(): string {

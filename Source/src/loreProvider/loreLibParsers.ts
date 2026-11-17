@@ -7,14 +7,18 @@ import {
   LoreBranchCategory,
   LoreChange,
   LoreChangeType,
+  LoreFileAuditOutcome,
+  LoreFileAuditRange,
   LoreRepositoryState,
   LoreRevision,
   LoreRevisionAsset,
+  LoreRevisionDetails,
 } from "./loreProvider";
 import { allZeros, LoreEventsByType } from "../util/loreAsyncIterator";
 import {
   LoreBranchLocation,
   LoreFileAction,
+  LoreFileAuditOutcome as LoreLibFileAuditOutcome,
   LoreEventTag,
   LoreMetadataType,
 } from "@lore-vcs/sdk/types/enums";
@@ -22,6 +26,7 @@ import {
   LoreBranchInfoEventData,
   LoreBranchListEntryEventData,
   LoreEvent,
+  LoreFileAuditEventData,
 } from "@lore-vcs/sdk/types/events";
 import { LoreBranchDiffNodeData, LoreMetadata } from "@lore-vcs/sdk/types";
 
@@ -400,6 +405,84 @@ export const parseLoreHistory = (events: LoreEvent[]): LoreRevision[] => {
   }
 
   return revisions;
+};
+
+const fileAuditOutcomeMap: Record<
+  LoreLibFileAuditOutcome,
+  LoreFileAuditOutcome
+> = {
+  [LoreLibFileAuditOutcome.ATTRIBUTED]: LoreFileAuditOutcome.ATTRIBUTED,
+  [LoreLibFileAuditOutcome.UNCOMMITTED]: LoreFileAuditOutcome.UNCOMMITTED,
+  [LoreLibFileAuditOutcome.BUDGET_EXHAUSTED]:
+    LoreFileAuditOutcome.BUDGET_EXHAUSTED,
+  [LoreLibFileAuditOutcome.OBLITERATED]: LoreFileAuditOutcome.OBLITERATED,
+  [LoreLibFileAuditOutcome.BINARY_IN_HISTORY]:
+    LoreFileAuditOutcome.BINARY_IN_HISTORY,
+  [LoreLibFileAuditOutcome.LINK_UNAVAILABLE]:
+    LoreFileAuditOutcome.LINK_UNAVAILABLE,
+  [LoreLibFileAuditOutcome.CONTENT_UNAVAILABLE]:
+    LoreFileAuditOutcome.CONTENT_UNAVAILABLE,
+  [LoreLibFileAuditOutcome.UNRESOLVED]: LoreFileAuditOutcome.UNRESOLVED,
+};
+
+export const parseFileAuditRange = (
+  data: LoreFileAuditEventData
+): LoreFileAuditRange => {
+  // An outcome added by a newer library has no meaning to us yet.
+  const outcome =
+    fileAuditOutcomeMap[data.outcome] ?? LoreFileAuditOutcome.UNRESOLVED;
+  return {
+    lineFirst: data.lineFirst,
+    lineLast: data.lineLast,
+    repository: data.repository,
+    outcome,
+    revision:
+      outcome === LoreFileAuditOutcome.ATTRIBUTED ? data.revision : undefined,
+  };
+};
+
+const metadataString = (value: LoreMetadata): string | undefined =>
+  value.tag === LoreMetadataType.STRING && value.data ? value.data : undefined;
+
+export const parseRevisionDetails = (
+  events: LoreEvent[]
+): LoreRevisionDetails | undefined => {
+  let details: LoreRevisionDetails | undefined;
+  let mergedBy: string | undefined;
+  let createdBy: string | undefined;
+  for (const event of events) {
+    if (event.tag === LoreEventTag.REVISION_INFO) {
+      details = {
+        hash: event.data.revision,
+        revisionNumber: event.data.revisionNumber,
+      };
+    } else if (event.tag === LoreEventTag.METADATA && details) {
+      switch (event.data.key) {
+        case "message":
+          details.message = metadataString(event.data.value);
+          break;
+        case "timestamp":
+          details.date = new Date(metadataToNumber(event.data.value));
+          break;
+        case "authored-by":
+          details.authorId = metadataString(event.data.value);
+          break;
+        case "merged-by":
+          mergedBy = metadataString(event.data.value);
+          break;
+        case "created-by":
+          createdBy = metadataString(event.data.value);
+          break;
+      }
+    }
+  }
+  // A revision merged through a change request is created by the merge service
+  // account, so `created-by` names a person only for a direct commit. `merged-by`
+  // is whoever pressed merge, the nearest person when `authored-by` is missing.
+  if (details && !details.authorId) {
+    details.authorId = mergedBy ?? createdBy;
+  }
+  return details;
 };
 
 /**

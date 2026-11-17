@@ -26,6 +26,7 @@ const ICONS_DIR = path.join(SOURCE_DIR, "resources", "icons");
 const ICONS = {
   check: "check.svg",
   diff: "circle-line-right-down-circle-line-to-left-up.svg",
+  "file-audit": "file-code.svg",
   "go-to-file": "file-magnifier.svg",
   leftright: "arrow-right-arrow-left-horizontal.svg",
   minus: "minus.svg",

@@ -10,10 +10,12 @@ import {
   LoreRemoteChangeMonitorEventCallback,
   LoreRemoteChangeMonitorEvent,
   LoreCommitHistoryChangedCallback,
+  LoreFileAuditRange,
   LoreProvider,
   LoreRepositoryState,
   LoreRevision,
   LoreRevisionAsset,
+  LoreRevisionDetails,
   LoreRevisionObject,
   LoreStatusChangedCallback,
   ExecLoreOptions,
@@ -262,6 +264,17 @@ export abstract class LoreProviderBase implements LoreProvider {
     revision?: string,
     options?: ExecLoreOptions
   ): Promise<void>;
+
+  abstract fileAudit(
+    absolutePath: string,
+    revision: string,
+    onRange: (range: LoreFileAuditRange) => void,
+    stillWanted?: () => boolean
+  ): Promise<void>;
+
+  abstract revisionDetails(revision: string): Promise<LoreRevisionDetails>;
+
+  abstract userDisplayNames(userIds: string[]): Promise<Map<string, string>>;
 
   abstract login(options?: ExecLoreOptions): Promise<boolean>;
 

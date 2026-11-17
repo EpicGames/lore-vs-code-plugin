@@ -1,11 +1,16 @@
 // SPDX-FileCopyrightText: 2026 Epic Games, Inc.
 // SPDX-License-Identifier: MIT
+import * as fs from "fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   LoreCommitHistoryNode,
   LoreCommitHistoryProvider,
 } from "../commitHistoryProvider/loreCommitHistoryProvider";
-import { LoreCommitHistoryTreeItem } from "../commitHistoryProvider/loreCommitHistoryTreeItem";
+import {
+  AUDITABLE_REVISION_FILE_CONTEXT,
+  REVISION_FILE_CONTEXT,
+  LoreCommitHistoryTreeItem,
+} from "../commitHistoryProvider/loreCommitHistoryTreeItem";
 import { LoreRepositoryTreeItem } from "../repositoryTreeItem/loreRepositoryTreeItem";
 import { LoreRevision } from "../loreProvider/loreProvider";
 import { createNullLogger } from "./vscodeMock";
@@ -53,6 +58,28 @@ describe("LoreCommitHistoryProvider", () => {
     const children = treeProvider.getChildren() as LoreCommitHistoryTreeItem[];
     expect(children.filter((c) => c.isActiveRevision)).toHaveLength(1);
     expect(children[0].isActiveRevision).toBe(true);
+  });
+
+  it("marks each file of a revision, and all but a deletion as auditable", async () => {
+    const added = repo.writeFile("b.verse", "b\n");
+    fs.unlinkSync(repo.filePath("a.verse"));
+    await provider.stage([added, repo.filePath("a.verse")]);
+    await provider.commit("swap");
+    treeProvider.emitCommitHistoryChanged(
+      await provider.history({}, { preferOffline: true }),
+      sc
+    );
+
+    const [revision] =
+      treeProvider.getChildren() as LoreCommitHistoryTreeItem[];
+    const files = (await revision.getChildren()) as LoreCommitHistoryTreeItem[];
+
+    expect(
+      Object.fromEntries(files.map((f) => [labelOf(f), f.contextValue]))
+    ).toEqual({
+      "a.verse": REVISION_FILE_CONTEXT,
+      "b.verse": AUDITABLE_REVISION_FILE_CONTEXT,
+    });
   });
 
   it("does not append a load-more node when the oldest revision is reached", () => {

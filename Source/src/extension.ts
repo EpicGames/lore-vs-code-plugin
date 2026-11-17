@@ -22,6 +22,7 @@ import {
   LoreBranchListProvider,
 } from "./branchListProvider/loreBranchListProvider";
 import { LoreBranchDiffProvider } from "./branchListProvider/loreBranchDiffProvider";
+import { LoreFileAuditController } from "./blame/loreFileAuditController";
 import { LoreBranchDiffTreeItem } from "./branchListProvider/loreBranchDiffTreeItem";
 import { setExtensionDisposing } from "./util/extensionGlobalState";
 import {
@@ -59,6 +60,7 @@ let loreAssetHistoryTreeView: vscode.TreeView<LoreCommitHistoryTreeItem>;
 let loreBranchListProvider: LoreBranchListProvider;
 let loreBranchListTreeView: vscode.TreeView<LoreBranchListNode>;
 let loreBranchDiffProvider: LoreBranchDiffProvider;
+let loreFileAuditController: LoreFileAuditController;
 let loreBranchDiffTreeView: vscode.TreeView<LoreBranchDiffTreeItem>;
 let resourceDiagnostics: ResourceDiagnostics | undefined;
 const workspaceInitPromises: Promise<void>[] = [];
@@ -265,6 +267,11 @@ export async function activate(context: vscode.ExtensionContext) {
     context.subscriptions.push(loreBranchDiffProvider);
   }
 
+  if (!loreFileAuditController) {
+    loreFileAuditController = new LoreFileAuditController(logger);
+    context.subscriptions.push(loreFileAuditController);
+  }
+
   logger.info("Lore activated.");
 
   const commands = [
@@ -276,6 +283,7 @@ export async function activate(context: vscode.ExtensionContext) {
       loreDocumentContentProvider,
       loreAssetHistoryProvider,
       loreBranchDiffProvider,
+      loreFileAuditController,
       loreCommitHistoryTreeView,
       loreAssetHistoryTreeView,
       loreBranchDiffTreeView,
