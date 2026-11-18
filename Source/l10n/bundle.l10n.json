@@ -56,5 +56,7 @@
 	"{0} (linked repository)": "{0} (linked repository)",
 	"From linked repository {0}": "From linked repository {0}",
 	"Starting over after sign-in": "Starting over after sign-in",
-	"Audit failed": "Audit failed"
+	"Audit failed": "Audit failed",
+	"Branch {0}": "Branch {0}",
+	"Branch {0}\nRevision: {1}": "Branch {0}\nRevision: {1}"
 }

@@ -14,6 +14,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - Revert local changes.
   - Push committed revisions to the remote and sync to the latest revision.
   - Moved and copied files shown as their own change types, with diffs against the file they came from.
+- Status bar: shows the active branch, with the revision in the tooltip. Clicking it opens the
+  Source Control view.
 - Revision History and File History views: browse earlier revisions of the repository or of a
   single file, and compare a file with an earlier revision.
 - File Audit: open a file with the author, date and message of the revision that last changed

@@ -34,8 +34,6 @@ import {
   workingTreeDiffCommand,
 } from "./loreDiffCommands";
 
-const STATUS_BAR_MESSAGE_MAX_LENGTH = 30;
-
 /**
  * Upper bound on the retry delay after `fileDirty` fails. Failures are retried with the
  * batch intact and a doubling delay. This caps the wait so a long outage still recovers
@@ -220,6 +218,12 @@ export class LoreSourceControl implements vscode.Disposable {
 
     this.loreProvider.onLoreStatusChanged((prevStatus, newStatus) => {
       this.updateChangedGroups(newStatus);
+      if (
+        prevStatus?.branch !== newStatus.branch ||
+        prevStatus?.localRevision.hash !== newStatus.localRevision.hash
+      ) {
+        this.refreshStatusBar();
+      }
       // The branch changed (e.g. after a switch): rebuild the branch tree from the
       // cached list so the active-branch highlight follows without a refetch. The
       // switch may have been to a branch created outside this extension (CLI,
@@ -458,28 +462,22 @@ export class LoreSourceControl implements vscode.Disposable {
 
   private refreshStatusBar() {
     const status = this.loreProvider.status();
-    const history = this.loreProvider.cachedHistory();
-    if (!history) {
+    if (!status.branch) {
       return;
     }
-    const activeRevision = history.find(
-      (revision) => revision.hash === status.localRevision.hash
-    );
-    if (!activeRevision) {
-      return;
-    }
-    const trimmedMessage = extractFirstRow(activeRevision.message ?? "") || "";
-    const message =
-      trimmedMessage.length < STATUS_BAR_MESSAGE_MAX_LENGTH
-        ? trimmedMessage
-        : trimmedMessage.substring(0, STATUS_BAR_MESSAGE_MAX_LENGTH).trim() +
-          "…";
+    const activeRevision = this.loreProvider
+      .cachedHistory()
+      ?.find((revision) => revision.hash === status.localRevision.hash);
+    const message = extractFirstRow(activeRevision?.message ?? "") || "";
+    const tooltip = message
+      ? vscode.l10n.t("Branch {0}\nRevision: {1}", status.branch, message)
+      : vscode.l10n.t("Branch {0}", status.branch);
 
     this.loreScm.statusBarCommands = [
       {
         command: "workbench.scm.focus",
-        title: `↕ ${message}`,
-        tooltip: vscode.l10n.t("Show source control view."),
+        title: `$(git-branch) ${status.branch}`,
+        tooltip,
       },
     ];
   }
