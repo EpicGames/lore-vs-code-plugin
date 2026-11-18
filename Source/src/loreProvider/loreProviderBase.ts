@@ -218,6 +218,8 @@ export abstract class LoreProviderBase implements LoreProvider {
 
   abstract branchList(options?: ExecLoreOptions): Promise<LoreBranch[]>;
 
+  abstract setRemoteBranchesIncluded(included: boolean): void;
+
   cachedBranchList(): LoreBranch[] | undefined {
     return this.latestBranchList;
   }

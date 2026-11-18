@@ -134,6 +134,15 @@ let logConfigDone = false;
 
 class LoreAuthError extends Error {}
 
+const mergeBranchListOptions = (
+  a: ExecLoreOptions | undefined,
+  b: ExecLoreOptions | undefined
+): ExecLoreOptions => ({
+  ...a,
+  ...b,
+  preferOffline: (a?.preferOffline ?? false) && (b?.preferOffline ?? false),
+});
+
 export class LoreLibProvider extends LoreProviderBase {
   private callsInFlight = 0;
   private backgroundCalls = new Set<Promise<void>>();
@@ -142,6 +151,22 @@ export class LoreLibProvider extends LoreProviderBase {
   private markHistoryStaleTimeout: ReturnType<typeof setTimeout> | null;
   private remoteChangeMonitoringPromise: Promise<void> | null = null;
   protected dotLorePath: Uri;
+  /**
+   * Minimum time between the end of a branch-list fetch and a refetch triggered by a
+   * push to an unknown branch. Automation can create branches faster than a full list
+   * completes, and every list holds the shared store's lock for its whole duration.
+   */
+  protected branchListPushCooldownMs = 60_000;
+  private lastBranchListEnd = 0;
+  private includeRemoteBranches = false;
+  private branchListStarted = false;
+  private pushRefetchTimer?: ReturnType<typeof setTimeout>;
+  private pushRefetchPending = false;
+  private branchListRunning?: Promise<LoreBranch[]>;
+  private branchListQueued?: {
+    options?: ExecLoreOptions;
+    promise: Promise<LoreBranch[]>;
+  };
   /**
    * Repo-relative paths Lore reported in FILTER_EXCLUDE events, as `filterPathKey`s.
    * Lore names the topmost excluded path where a walk stops, so a path is ignored if it
@@ -228,11 +253,21 @@ export class LoreLibProvider extends LoreProviderBase {
    *   parameter deliberately: it keeps every call site's label adjacent to the call and
    *   makes an unlabelled call a compile error rather than a silent gap in attribution.
    */
+  /**
+   * `markBusy: false` is for read-only calls: a busy provider disables the write
+   * commands and holds back status refreshes for as long as the call runs.
+   * `handleLoginErrors: false` throws a login error instead of waiting on the relogin
+   * prompt, for a call that has a fallback and must not wait on the user.
+   */
   async callLoreLib(
     opName: string,
     callFn: () => AsyncIterable<LoreEvent>,
     eventTypeFilter: LoreEvent["tag"][],
-    options: ExecLoreOptions = {}
+    options: ExecLoreOptions = {},
+    {
+      markBusy = true,
+      handleLoginErrors = true,
+    }: { markBusy?: boolean; handleLoginErrors?: boolean } = {}
   ): Promise<LoreFilteredResults> {
     const { retryWithBackoff } = options;
     const retryOptions = { ...options };
@@ -245,18 +280,30 @@ export class LoreLibProvider extends LoreProviderBase {
       throw new Error("Shutting down, not executing new commands");
     }
     let retry: boolean;
+    // Teardown waits for a busy provider, so a call that does not mark it busy is
+    // tracked with the background calls instead: `lore.shutdown()` must not run under it.
+    let tracked: Promise<void> | undefined;
     try {
-      this.startLoreCall();
+      if (markBusy) {
+        this.startLoreCall();
+      }
       // Measured around filterEvents rather than callFn(): the SDK call is lazy, so
       // the allocation happens while the iterator is drained, not when it is created.
-      const res = await getResourceDiagnostics().measure(
+      const call = getResourceDiagnostics().measure(
         opName,
         () => filterEvents(callFn(), eventTypeFilter, this.logger),
         (r: LoreFilteredResults) => r.events.length
       );
-      return res;
+      if (!markBusy) {
+        tracked = call.then(
+          () => undefined,
+          () => undefined
+        );
+        this.backgroundCalls.add(tracked);
+      }
+      return await call;
     } catch (e) {
-      if (this.isLoginError(e)) {
+      if (handleLoginErrors && this.isLoginError(e)) {
         retry = await this.handleLoginError(e);
       } else if (this.isOfflineError(e)) {
         retry = await this.handleOfflineError(e);
@@ -268,14 +315,20 @@ export class LoreLibProvider extends LoreProviderBase {
         throw e;
       }
     } finally {
-      this.endLoreCall();
+      if (markBusy) {
+        this.endLoreCall();
+      }
+      if (tracked) {
+        this.backgroundCalls.delete(tracked);
+      }
     }
     if (retry) {
       return await this.callLoreLib(
         opName,
         callFn,
         eventTypeFilter,
-        retryOptions
+        retryOptions,
+        { markBusy, handleLoginErrors }
       );
     } else {
       throw new Error("Failed to call Lore");
@@ -1206,41 +1259,146 @@ export class LoreLibProvider extends LoreProviderBase {
     this.emitOnLoreBranchListChanged();
   }
 
-  async branchList(options?: ExecLoreOptions): Promise<LoreBranch[]> {
-    this.logger.debug("branchList");
-    const preferOffline = options?.preferOffline ?? false;
+  /**
+   * Fetch the branch list, at most one fetch at a time. A call made while a fetch is
+   * running does not share it, because that fetch may have started before the change
+   * the caller wants to see (a branch someone just pushed). It waits for one follow-up
+   * fetch instead, shared by every call made in the meantime, so a burst of calls costs
+   * at most two fetches. The follow-up prefers offline data only if every caller that
+   * joined it asked for that.
+   */
+  branchList(options?: ExecLoreOptions): Promise<LoreBranch[]> {
+    if (!this.branchListRunning) {
+      return this.startBranchListFetch(options);
+    }
+    if (this.branchListQueued) {
+      this.branchListQueued.options = mergeBranchListOptions(
+        this.branchListQueued.options,
+        options
+      );
+      return this.branchListQueued.promise;
+    }
+    const queued: {
+      options?: ExecLoreOptions;
+      promise: Promise<LoreBranch[]>;
+    } = {
+      options,
+      promise: this.branchListRunning
+        .catch(() => undefined)
+        .then(() => {
+          this.branchListQueued = undefined;
+          return this.startBranchListFetch(queued.options);
+        }),
+    };
+    this.branchListQueued = queued;
+    return queued.promise;
+  }
+
+  private startBranchListFetch(
+    options?: ExecLoreOptions
+  ): Promise<LoreBranch[]> {
+    // With a follow-up queued, the marker stays until the follow-up replaces it, so a
+    // call in between joins the follow-up instead of starting a third fetch.
+    const running: Promise<LoreBranch[]> = this.fetchBranchList(
+      options
+    ).finally(() => {
+      this.lastBranchListEnd = Date.now();
+      if (!this.branchListQueued) {
+        this.branchListRunning = undefined;
+      }
+    });
+    this.branchListRunning = running;
+    this.branchListStarted = true;
+    return running;
+  }
+
+  /**
+   * Whether branch list fetches include remote branches. Off unless the Branches view
+   * shows them: a repository can have thousands of remote branches, and only a remote
+   * listing asks the server.
+   */
+  setRemoteBranchesIncluded(included: boolean): void {
+    if (this.includeRemoteBranches === included) {
+      return;
+    }
+    this.includeRemoteBranches = included;
+    // A list fetched, being fetched, or failed without remote branches has none to
+    // show. Before the first fetch there is nothing to redo: it will include them.
+    if (included && this.branchListStarted) {
+      void this.branchList().catch(() =>
+        this.logger.debug("Branch list refetch failed")
+      );
+    }
+  }
+
+  private async fetchBranchList(
+    options?: ExecLoreOptions
+  ): Promise<LoreBranch[]> {
+    this.logger.debug("branchList", { remote: this.includeRemoteBranches });
     const branchListEventFilter = [LoreEventTag.BRANCH_LIST_ENTRY];
     // Archived branches are always fetched and flagged, so the Branches view can show
     // or hide them without another fetch.
     const branchListArgs = { archived: true };
-
-    let branchListRes: LoreFilteredResults | undefined = undefined;
-    if (preferOffline) {
-      try {
-        this.logger.debug("Performing offline branch list fetch");
-        branchListRes = await this.callLoreLib(
-          "branchList",
-          () =>
-            lore
-              .branchList(this.globalArgs({ offline: true }), branchListArgs)
-              .asyncIter(),
-          branchListEventFilter,
-          { ...options, retryWithBackoff: undefined }
-        );
-      } catch {
-        this.logger.debug("Offline branch list fetch failed, trying online");
-      }
-    }
-    if (!branchListRes) {
-      branchListRes = await this.callLoreLib(
+    const list = (location: Record<string, unknown>, callOptions = options) =>
+      this.callLoreLib(
         "branchList",
-        () => lore.branchList(this.globalArgs(), branchListArgs).asyncIter(),
+        () =>
+          lore
+            .branchList(this.globalArgs(location), branchListArgs)
+            .asyncIter(),
         branchListEventFilter,
-        options
+        callOptions,
+        {
+          // A listing only reads, and a remote one can take minutes on a busy server.
+          markBusy: false,
+          // Waiting on a relogin prompt the user may ignore would hold back every
+          // branch list behind this one; the local listing is the fallback, and other
+          // calls still prompt.
+          handleLoginErrors: !location.remote,
+        }
       );
+
+    // `--local` and `--remote` cannot be combined, and `--remote` lists only remote
+    // branches, so showing both takes two listings. Not passing either flag lists both
+    // today, but the library is moving to `--local` as the default.
+    const listLocal = async () => {
+      if (options?.preferOffline) {
+        try {
+          this.logger.debug("Performing offline branch list fetch");
+          return await list(
+            { local: true, offline: true },
+            { ...options, retryWithBackoff: undefined }
+          );
+        } catch {
+          this.logger.debug("Offline branch list fetch failed, trying online");
+        }
+      }
+      return list({ local: true });
+    };
+    // A remote listing needs the server, so it is never tried offline. Without the
+    // server the local branches are still worth showing.
+    const listRemote = () =>
+      list({ remote: true }).catch((e) => {
+        this.logger.debug(
+          "Remote branch list fetch failed, listing local branches only",
+          errorMessage(e)
+        );
+        return undefined;
+      });
+    // Both settle before the fetch counts as ended: a local failure must not end it
+    // while the remote listing still runs, or the next fetch would overlap that one.
+    const [local, remote] = await Promise.allSettled([
+      listLocal(),
+      this.includeRemoteBranches ? listRemote() : undefined,
+    ]);
+    if (local.status === "rejected") {
+      throw local.reason;
     }
 
-    this.latestBranchList = parseBranchList(branchListRes.events);
+    this.latestBranchList = parseBranchList([
+      ...local.value.events,
+      ...(remote.status === "fulfilled" ? (remote.value?.events ?? []) : []),
+    ]);
     this.emitOnLoreBranchListChanged();
     this.logger.debug("branchList end", this.latestBranchList.length);
     return this.latestBranchList;
@@ -1630,16 +1788,18 @@ export class LoreLibProvider extends LoreProviderBase {
           );
         }
         // A push to a branch we have never seen means the cached branch list is
-        // missing an entry (e.g. a branch created by someone else) — refetch it.
-        // A push to a known branch only advances its latest revision, which the
-        // notification already carries, so patch the cache instead of refetching.
+        // missing an entry (e.g. a branch created by someone else) — refetch it, but
+        // only when remote branches are listed: a local listing cannot contain a
+        // branch created elsewhere. A branch created here is picked up when it is
+        // switched to. A push to a known branch only advances its latest revision,
+        // which the notification already carries, so patch the cache instead.
         const pushedBranchKnown = this.latestBranchList?.some(
           (branch) => branch.id === event.data.branch
         );
         if (!pushedBranchKnown) {
-          void this.branchList().catch(() =>
-            this.logger.debug("Branch list refetch failed")
-          );
+          if (this.includeRemoteBranches) {
+            this.scheduleBranchListRefetchAfterPush();
+          }
         } else {
           this.patchCachedBranchLatest(event.data.branch, event.data.revision);
         }
@@ -1657,6 +1817,57 @@ export class LoreLibProvider extends LoreProviderBase {
       throw new Error(error?.errorInner || "notificationSubscribe failed");
     }
     this.logger.debug("subscribeToNotifications end");
+  }
+
+  /**
+   * Refetch the branch list once no fetch is running and the cooldown since the last one
+   * ended has passed. Pushes that arrive while a refetch is pending are covered by it.
+   */
+  private scheduleBranchListRefetchAfterPush() {
+    if (this.pushRefetchPending) {
+      return;
+    }
+    this.pushRefetchPending = true;
+    this.armPushRefetch();
+  }
+
+  private armPushRefetch() {
+    // With remote branches hidden again, a local listing cannot find the pushed branch.
+    if (this.isDisposing || !this.includeRemoteBranches) {
+      this.pushRefetchPending = false;
+      return;
+    }
+    // A fetch can outlast the cooldown, so the wait starts only once it has ended;
+    // otherwise the refetch would queue behind it and start with no gap at all.
+    const running = this.branchListRunning;
+    if (running) {
+      void running.catch(() => undefined).then(() => this.armPushRefetch());
+      return;
+    }
+    const delay = Math.max(
+      0,
+      this.lastBranchListEnd + this.branchListPushCooldownMs - Date.now()
+    );
+    this.pushRefetchTimer = setTimeout(() => {
+      this.pushRefetchTimer = undefined;
+      // A fetch from the UI may have started, or started and ended, while the timer
+      // waited: wait for it, then for the cooldown from its end.
+      const cooledDown =
+        Date.now() >= this.lastBranchListEnd + this.branchListPushCooldownMs;
+      if (
+        this.isDisposing ||
+        !this.includeRemoteBranches ||
+        this.branchListRunning ||
+        !cooledDown
+      ) {
+        this.armPushRefetch();
+        return;
+      }
+      this.pushRefetchPending = false;
+      void this.branchList().catch(() =>
+        this.logger.debug("Branch list refetch failed")
+      );
+    }, delay);
   }
 
   async monitorRemoteChanges(): Promise<void> {
@@ -1884,6 +2095,8 @@ export class LoreLibProvider extends LoreProviderBase {
     super.dispose();
     this.stopStatusPolling();
     this.clearMarkHistoryStaleTimeout();
+    clearTimeout(this.pushRefetchTimer);
+    this.pushRefetchTimer = undefined;
   }
 
   async teardownAsync(): Promise<void> {

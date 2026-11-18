@@ -114,6 +114,11 @@ export class LoreBranchListProvider
   /** Apply a new filter to every repository and remember it for the workspace. */
   setFilter(filter: LoreBranchListFilter) {
     this._filter = { ...filter };
+    for (const entry of this.repositories.values()) {
+      entry.loreSourceControl
+        .getLoreProvider()
+        .setRemoteBranchesIncluded(this._filter.remote);
+    }
     void this.state?.update(FILTER_STATE_KEY, this._filter);
     this.publishFilterContext();
     for (const entry of this.repositories.values()) {
@@ -158,6 +163,11 @@ export class LoreBranchListProvider
         rootBranches: [],
         allBranches: [],
       };
+      // Before the source control's first fetch, so that fetch already lists what the
+      // filter shows.
+      loreSourceControl
+        .getLoreProvider()
+        .setRemoteBranchesIncluded(this._filter.remote);
       this.repositories.set(key, entry);
     }
     return entry;

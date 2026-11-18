@@ -39,19 +39,22 @@ const branch = (
 const fakeSourceControl = (
   activeBranchName: string,
   folder: { name: string; index: number } = { name: "repo1", index: 0 }
-): LoreSourceControl =>
-  ({
-    getLoreProvider: () => ({
-      status: () => ({ branch: activeBranchName, repositoryId: folder.name }),
-      getRelativeDateTimeStr: () => "now",
-    }),
+): LoreSourceControl => {
+  const loreProvider = {
+    status: () => ({ branch: activeBranchName, repositoryId: folder.name }),
+    getRelativeDateTimeStr: () => "now",
+    setRemoteBranchesIncluded: vi.fn(),
+  };
+  return {
+    getLoreProvider: () => loreProvider,
     getRepoRootPath: () => `/ws/${folder.name}`,
     getWorkspaceFolder: () => ({
       uri: Uri.file(`/ws/${folder.name}`),
       name: folder.name,
       index: folder.index,
     }),
-  }) as unknown as LoreSourceControl;
+  } as unknown as LoreSourceControl;
+};
 
 const makeProvider = () =>
   new LoreBranchListProvider(createNullLogger() as any);
@@ -401,5 +404,24 @@ describe("LoreBranchListProvider filter", () => {
       true
     );
     spy.mockRestore();
+  });
+
+  it("tells each repository whether to list remote branches", () => {
+    const provider = makeProvider();
+    const one = fakeSourceControl("main", { name: "one", index: 0 });
+    const two = fakeSourceControl("main", { name: "two", index: 1 });
+    const included = (sc: LoreSourceControl) =>
+      sc.getLoreProvider().setRemoteBranchesIncluded as ReturnType<
+        typeof vi.fn
+      >;
+
+    provider.addSourceControl(one);
+    provider.addSourceControl(two);
+    expect(included(one)).toHaveBeenLastCalledWith(false);
+    expect(included(two)).toHaveBeenLastCalledWith(false);
+
+    provider.toggleFilter("remote");
+    expect(included(one)).toHaveBeenLastCalledWith(true);
+    expect(included(two)).toHaveBeenLastCalledWith(true);
   });
 });

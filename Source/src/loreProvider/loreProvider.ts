@@ -299,6 +299,12 @@ export interface LoreProvider extends Disposable {
 
   branchList(options?: ExecLoreOptions): Promise<LoreBranch[]>;
 
+  /**
+   * Whether branch list fetches include remote branches, as well as local ones. Turning
+   * it on refetches a list that was fetched without them.
+   */
+  setRemoteBranchesIncluded(included: boolean): void;
+
   cachedBranchList(): LoreBranch[] | undefined;
 
   switchBranch(branch: string, options?: ExecLoreOptions): Promise<boolean>;
