@@ -32,6 +32,7 @@
   "lore-vs-code.commands.branch-diff": "Compare active branch to this branch",
   "lore-vs-code.commands.switch-branch": "Switch to branch",
   "lore-vs-code.commands.create-branch": "Create branch",
+  "lore-vs-code.commands.refresh-branches": "Refresh branches",
   "lore-vs-code.commands.archive-branch": "Archive branch",
   "lore-vs-code.submenus.branch-filter": "Filter branches",
   "lore-vs-code.commands.branch-filter.local.on": "☐ Local branches",

@@ -31,6 +31,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Branches view filter: in the view's title bar, choose to list local, remote or archived
   branches, in any combination. Only local branches are listed by default, the active branch is
   always listed, and archived branches get an archive icon. The choice is kept per workspace.
+- Branches view: a refresh button in the title bar lists branches created or archived outside
+  VS Code, for example from the command line.
 - Editor: added, modified and deleted lines are marked in the gutter, with an inline quick diff.
 - File explorer: decorations for added, modified, moved, copied and conflicting files, and ignored
   files shown grayed out.

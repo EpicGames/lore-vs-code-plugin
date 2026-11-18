@@ -547,6 +547,21 @@ const loreVSCodeCommands: LoreVSCodeCommand[] = [
       await sourceControl.createBranch(branchName.trim());
     },
   },
+  {
+    name: "extension.lore-vs-code.refresh-branches",
+    fn: async () => {
+      const sourceControls = new Set(deps.folderLoreSourceControlMap.values());
+      await vscode.window.withProgress(
+        { location: { viewId: overlay.branchesViewId } },
+        () =>
+          Promise.all(
+            [...sourceControls].map((sourceControl) =>
+              sourceControl.refreshBranchList()
+            )
+          )
+      );
+    },
+  },
   // Extensions can't declare `toggled` on a command, so each filter has an `.on` and an
   // `.off` menu entry, shown by its `lore.branchFilter.<key>` context key, with the checkbox in the title.
   ...(["local", "remote", "archived"] as const).flatMap(

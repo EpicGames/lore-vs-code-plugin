@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Epic Games, Inc.
 // SPDX-License-Identifier: MIT
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Uri } from "vscode";
+import { Uri, window } from "vscode";
 import { lore } from "@lore-vcs/sdk";
 import { LoreFileDecorationProvider } from "../fileDecorationProvider/loreFileDecorationProvider";
 import { LoreLibProvider } from "../loreProvider/loreLibProvider";
@@ -123,5 +123,32 @@ describe("LoreSourceControl branch change", () => {
     expect(branchListSpy).toHaveBeenCalled();
     // Nothing rendered from the stale cache; the refetch's own emit renders it.
     expect(branchListProvider.emits).toEqual([]);
+  });
+
+  it("refetches the branch list on refresh", async () => {
+    const branchListSpy = vi
+      .spyOn(provider, "branchList")
+      .mockResolvedValue([]);
+    await createSourceControl();
+    branchListSpy.mockClear();
+
+    await sourceControl.refreshBranchList();
+
+    expect(branchListSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports a failed refresh instead of throwing", async () => {
+    const branchListSpy = vi
+      .spyOn(provider, "branchList")
+      .mockResolvedValue([]);
+    await createSourceControl();
+    branchListSpy.mockRejectedValueOnce(new Error("server unreachable"));
+    const errorSpy = vi.spyOn(window, "showErrorMessage");
+
+    await expect(sourceControl.refreshBranchList()).resolves.toBeUndefined();
+
+    expect(errorSpy).toHaveBeenCalledWith(
+      expect.stringContaining("server unreachable")
+    );
   });
 });

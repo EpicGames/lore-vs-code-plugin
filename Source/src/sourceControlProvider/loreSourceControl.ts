@@ -608,6 +608,14 @@ export class LoreSourceControl implements vscode.Disposable {
     }
     // Archiving another branch does not change the repository status, so nothing
     // re-renders the branch tree implicitly — refetch to drop the archived branch.
+    await this.refreshBranchList();
+  }
+
+  /**
+   * Refetch the branch list; the onLoreBranchListChanged subscription renders it.
+   * Branches created or archived outside VS Code show up only after this.
+   */
+  async refreshBranchList(): Promise<void> {
     try {
       await this.loreProvider.branchList();
     } catch (e) {
