@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Epic Games, Inc.
 // SPDX-License-Identifier: MIT
+import { ownProperty } from "../util/util";
 import {
   CancellationToken,
   Uri,
@@ -165,13 +166,13 @@ export class LoreFileDecorationProvider
       if (loreUriParsed.type === LoreUriType.REVISION) {
         for (const param of loreUriParsed.params) {
           if (isLoreUriActiveRevisionParam(param)) {
-            return activeRevisionDecorations[param.value];
+            return ownProperty(activeRevisionDecorations, param.value);
           }
         }
       }
       for (const param of loreUriParsed.params) {
         if (isLoreUriTypeParam(param)) {
-          return decorations[param.value];
+          return ownProperty(decorations, param.value);
         }
       }
       return;

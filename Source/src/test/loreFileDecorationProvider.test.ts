@@ -119,6 +119,16 @@ describe("LoreFileDecorationProvider", () => {
     expect(decoration?.badge).toBe("D");
   });
 
+  // The param values come from the URI, which anything can construct.
+  it("gives no decoration for a lore: URI param named after an Object.prototype member", async () => {
+    for (const value of ["constructor", "__proto__", "toString"]) {
+      const typed = loreUri(repoId, "a.verse", "rev", [{ key: "type", value }]);
+      expect(
+        await decorator.provideFileDecoration(typed as any, noToken)
+      ).toBeUndefined();
+    }
+  });
+
   it("marks a file audit document with the audit badge", async () => {
     const uri = loreUri(repoId, "a.verse", "rev", [loreUriAuditParam]);
     const decoration = (await decorator.provideFileDecoration(

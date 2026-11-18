@@ -3,7 +3,7 @@
 import * as path from "path";
 import { LogOutputChannel, Uri, l10n, window } from "vscode";
 import {
-  branchCategoryMap,
+  toBranchCategory,
   ExecLoreOptions,
   HistoryArgs,
   LORE_FEATURE_FLAGS,
@@ -630,7 +630,7 @@ export class LoreLibProvider extends LoreProviderBase {
           throw new Error("Could not determine branch metadata");
         }
       }
-      newState.branchCategory = branchCategoryMap[this.currentBranch.category];
+      newState.branchCategory = toBranchCategory(this.currentBranch.category);
 
       this.patchCachedBranchLatest(
         this.currentBranch.id,

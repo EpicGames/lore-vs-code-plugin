@@ -3,6 +3,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { lore } from "@lore-vcs/sdk";
 import { LoreLibProvider } from "../loreProvider/loreLibProvider";
+import { combineHistory } from "../loreProvider/loreLibParsers";
+import { LoreRevision } from "../loreProvider/loreProvider";
 import { makeOfflineRepo, OfflineRepo } from "./fixtures/offlineRepo";
 import { commitFiles, createProvider, refresh } from "./helpers";
 
@@ -153,5 +155,30 @@ describe("history", () => {
     );
 
     expect(merged.map((r) => r.message)).toEqual(["c3", "c2", "c1"]);
+  });
+});
+
+// Revision hashes come from the server, which can send any text.
+describe("combineHistory", () => {
+  const revision = (hash: string, revisionNumber: number) =>
+    ({ hash, revisionNumber }) as LoreRevision;
+
+  it("keeps new revisions whose hashes are Object.prototype member names", () => {
+    const combined = combineHistory(
+      [revision("a", 1)],
+      [
+        revision("constructor", 4),
+        revision("__proto__", 3),
+        revision("toString", 2),
+        revision("a", 1),
+      ]
+    );
+
+    expect(combined.map((r) => r.hash)).toEqual([
+      "constructor",
+      "__proto__",
+      "toString",
+      "a",
+    ]);
   });
 });

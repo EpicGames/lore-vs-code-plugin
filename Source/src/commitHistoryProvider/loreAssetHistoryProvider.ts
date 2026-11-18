@@ -18,7 +18,7 @@ import {
   LoreCommitHistoryTreeItemType,
 } from "./loreCommitHistoryTreeItem";
 import { overlay } from "../overlay/overlay";
-import { substringAfterLastOccurence } from "../util/util";
+import { ownProperty, substringAfterLastOccurence } from "../util/util";
 import { basename } from "path";
 
 const parseAssetName = (absolutePath: string) => {
@@ -65,7 +65,7 @@ export class LoreAssetHistoryProvider
           loreSourceControl,
           idx: 0,
           filePath,
-          iconPath: overlay.fileExtensionIconPaths[extension],
+          iconPath: ownProperty(overlay.fileExtensionIconPaths, extension),
         }
       );
     }

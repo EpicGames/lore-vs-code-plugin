@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Epic Games, Inc.
 // SPDX-License-Identifier: MIT
 import {
-  branchCategoryMap,
+  toBranchCategory,
   LoreBranch,
   LoreBranchDiff,
   LoreBranchCategory,
@@ -238,11 +238,13 @@ export const parsePersonalBranchDiff = (events: LoreEventsByType) => {
   };
 };
 
+/**
+ * Keyed in a Map rather than a plain object: a path is arbitrary text, and on an object
+ * `constructor` would find the inherited function and `__proto__` would set the
+ * prototype instead of adding a key.
+ */
 const changeArrayToPathChangeMap = (changes: LoreChange[]) =>
-  changes.reduce<Record<string, LoreChange>>((acc, current) => {
-    acc[current.path] = current;
-    return acc;
-  }, {});
+  new Map(changes.map((change) => [change.path, change]));
 
 export const mergePersonalBranchDiffWithLoreStatus = (
   loreStatus: LoreRepositoryState,
@@ -281,12 +283,12 @@ export const mergePersonalBranchDiffWithLoreStatus = (
 
   const uniquePaths = [
     ...new Set([
-      ...Object.keys(diffAddedMap),
-      ...Object.keys(diffModifiedMap),
-      ...Object.keys(diffDeletedMap),
-      ...Object.keys(localAddedMap),
-      ...Object.keys(localModifiedMap),
-      ...Object.keys(localDeletedMap),
+      ...diffAddedMap.keys(),
+      ...diffModifiedMap.keys(),
+      ...diffDeletedMap.keys(),
+      ...localAddedMap.keys(),
+      ...localModifiedMap.keys(),
+      ...localDeletedMap.keys(),
     ]),
   ];
 
@@ -308,44 +310,46 @@ export const mergePersonalBranchDiffWithLoreStatus = (
   // 15) not in branch diff, deleted locally -> delete
   for (const path of uniquePaths) {
     const changedInDiff =
-      !!diffAddedMap[path] || !!diffModifiedMap[path] || !!diffDeletedMap[path];
+      diffAddedMap.has(path) ||
+      diffModifiedMap.has(path) ||
+      diffDeletedMap.has(path);
     const changedLocally =
-      !!localAddedMap[path] ||
-      !!localModifiedMap[path] ||
-      !!localDeletedMap[path];
+      localAddedMap.has(path) ||
+      localModifiedMap.has(path) ||
+      localDeletedMap.has(path);
 
-    if (diffAddedMap[path]) {
-      if (localModifiedMap[path] || !changedLocally) {
+    if (diffAddedMap.has(path)) {
+      if (localModifiedMap.has(path) || !changedLocally) {
         // 2, 4
-        added.push(diffAddedMap[path]);
+        added.push(diffAddedMap.get(path)!);
       }
-    } else if (diffDeletedMap[path]) {
-      if (localAddedMap[path]) {
+    } else if (diffDeletedMap.has(path)) {
+      if (localAddedMap.has(path)) {
         // 5 — reclassified against the branch point, where the path does exist, so any
         // origin from the local move no longer describes this change and is dropped.
         modified.push(toLoreChange(LoreChangeType.MODIFY, path));
       } else if (!changedLocally) {
         // 8
-        deleted.push(diffDeletedMap[path]);
+        deleted.push(diffDeletedMap.get(path)!);
       }
-    } else if (diffModifiedMap[path]) {
-      if (localDeletedMap[path]) {
+    } else if (diffModifiedMap.has(path)) {
+      if (localDeletedMap.has(path)) {
         // 9
-        deleted.push(localDeletedMap[path]);
-      } else if (localModifiedMap[path] || !changedLocally) {
+        deleted.push(localDeletedMap.get(path)!);
+      } else if (localModifiedMap.has(path) || !changedLocally) {
         // 11, 12
-        modified.push(diffModifiedMap[path]);
+        modified.push(diffModifiedMap.get(path)!);
       }
     } else if (!changedInDiff) {
-      if (localAddedMap[path]) {
+      if (localAddedMap.has(path)) {
         // 13
-        added.push(localAddedMap[path]);
-      } else if (localModifiedMap[path]) {
+        added.push(localAddedMap.get(path)!);
+      } else if (localModifiedMap.has(path)) {
         // 14
-        modified.push(localModifiedMap[path]);
-      } else if (localDeletedMap[path]) {
+        modified.push(localModifiedMap.get(path)!);
+      } else if (localDeletedMap.has(path)) {
         // 15
-        deleted.push(localDeletedMap[path]);
+        deleted.push(localDeletedMap.get(path)!);
       }
     }
   }
@@ -498,7 +502,7 @@ export const MIN_VALID_BRANCH_CREATED_MS = Date.UTC(2000, 0, 1);
 const toLoreBranch = (data: LoreBranchListEntryEventData): LoreBranch => ({
   id: data.id,
   name: data.name,
-  category: branchCategoryMap[data.category] ?? LoreBranchCategory.DEFAULT,
+  category: toBranchCategory(data.category),
   latest: data.latest,
   // The branch-point stack is the ancestry chain, immediate parent on top; a
   // root branch has an empty stack.
@@ -555,15 +559,11 @@ export const combineHistory = (
   newHistory: LoreRevision[]
 ) => {
   const history = oldHistory ? [...oldHistory] : [];
-  const historyByRevision = history.reduce<Record<string, LoreRevision>>(
-    (acc, entry) => {
-      acc[entry.hash] = entry;
-      return acc;
-    },
-    {}
-  );
+  // A Set rather than an object: the hashes come from the server, and on an object
+  // `constructor` or `__proto__` would look already known.
+  const knownHashes = new Set(history.map((entry) => entry.hash));
   for (const entry of newHistory) {
-    if (!historyByRevision[entry.hash]) {
+    if (!knownHashes.has(entry.hash)) {
       history.push(entry);
     }
   }

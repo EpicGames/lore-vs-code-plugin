@@ -106,3 +106,14 @@ export const trustedChanges = <T extends { path: string; fromPath?: string }>(
       isTrusted(change.path) && (!change.fromPath || isTrusted(change.fromPath))
   );
 };
+
+/**
+ * The value stored under `key` in `record` itself, ignoring what it inherits. For keys
+ * built from file names, server data or URIs: on a plain object `constructor` or
+ * `toString` would otherwise find the inherited function.
+ */
+export const ownProperty = <T>(
+  record: Readonly<Record<string, T>>,
+  key: string
+): T | undefined =>
+  Object.prototype.hasOwnProperty.call(record, key) ? record[key] : undefined;

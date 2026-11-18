@@ -68,10 +68,17 @@ export enum LoreBranchCategory {
   DEFAULT = "",
   PERSONAL = "personal",
 }
-export const branchCategoryMap: Record<string, LoreBranchCategory> = {
-  "": LoreBranchCategory.DEFAULT,
-  personal: LoreBranchCategory.PERSONAL,
-};
+const branchCategories = new Map<string, LoreBranchCategory>([
+  ["", LoreBranchCategory.DEFAULT],
+  ["personal", LoreBranchCategory.PERSONAL],
+]);
+
+/**
+ * The category of a branch as reported by the server, which can send any text: on a
+ * plain object `constructor` would resolve to the inherited function.
+ */
+export const toBranchCategory = (category: string): LoreBranchCategory =>
+  branchCategories.get(category) ?? LoreBranchCategory.DEFAULT;
 
 /**
  * Result of a branch diff: the changes, plus the exact revisions the library

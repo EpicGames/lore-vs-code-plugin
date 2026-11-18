@@ -21,7 +21,7 @@ import { LoreBranchDiffTreeItem } from "../branchListProvider/loreBranchDiffTree
 import { LoreSourceControl } from "../sourceControlProvider/loreSourceControl";
 import { makeOfflineRepo, OfflineRepo } from "./fixtures/offlineRepo";
 import { commitFiles, createProvider, refresh } from "./helpers";
-import { createNullLogger } from "./vscodeMock";
+import { createNullLogger, ThemeIcon } from "./vscodeMock";
 
 describe("branchDiff", () => {
   let repo: OfflineRepo;
@@ -280,6 +280,27 @@ describe("LoreBranchDiffProvider", () => {
     expect(diffCalls[0].selected.revision).toBe("src-rev");
     expect(diffCalls[0].prev.revision).toBe("target-rev");
     expect(diffCalls[0].selected.type).toBe(LoreChangeType.ADD);
+  });
+
+  // The icon is looked up by extension; an inherited function would pass the fallback.
+  it("uses the file icon for extensions named after Object.prototype members", () => {
+    const { sourceControl } = fakeSourceControl();
+    const provider = new LoreBranchDiffProvider(createNullLogger() as any);
+    provider.emitBranchDiffChanged(
+      ["a.constructor", "b.__proto__", "c.toString"].map((path) =>
+        change(LoreChangeType.ADD, path)
+      ),
+      "src-rev",
+      "target-rev",
+      sourceControl
+    );
+
+    const items = provider.getChildren() as LoreBranchDiffTreeItem[];
+    expect(items.map((item) => item.iconPath)).toEqual([
+      ThemeIcon.File,
+      ThemeIcon.File,
+      ThemeIcon.File,
+    ]);
   });
 
   it("decorates a conflict as one while diffing by its source-side action", () => {

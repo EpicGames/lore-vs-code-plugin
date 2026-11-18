@@ -21,7 +21,11 @@ import {
   repositoryKey,
 } from "../repositoryTreeItem/loreRepositoryTreeItem";
 import { changeOriginTooltip } from "../sourceControlProvider/loreResourceState";
-import { extractFirstRow, substringAfterLastOccurence } from "../util/util";
+import {
+  extractFirstRow,
+  ownProperty,
+  substringAfterLastOccurence,
+} from "../util/util";
 import { overlay } from "../overlay/overlay";
 
 export interface LoreCommitHistoryTreeItemOptions {
@@ -304,7 +308,10 @@ export class LoreCommitHistoryTreeItem extends TreeItem {
                   parent: this,
                   asset,
                   idx,
-                  iconPath: overlay.fileExtensionIconPaths[extension],
+                  iconPath: ownProperty(
+                    overlay.fileExtensionIconPaths,
+                    extension
+                  ),
                 }
               );
               return markRevisionFile(item, asset);

@@ -7,6 +7,7 @@ import {
   enableFeatureFlags,
   extractFirstRow,
   isInMetadataDirectory,
+  ownProperty,
   trustedChanges,
   removePrefix,
   substringAfterLastOccurence,
@@ -133,6 +134,16 @@ describe("isInMetadataDirectory", () => {
   it("leaves other paths alone", () => {
     for (const p of ["a.verse", ".lorex/db", "dir/.lore/db", "lore/db", ".."]) {
       expect(isInMetadataDirectory(p), p).toBe(false);
+    }
+  });
+});
+
+describe("ownProperty", () => {
+  it("returns own values and ignores inherited ones", () => {
+    const record: Record<string, string> = { verse: "icon.svg" };
+    expect(ownProperty(record, "verse")).toBe("icon.svg");
+    for (const key of ["constructor", "__proto__", "toString", "missing"]) {
+      expect(ownProperty(record, key), key).toBeUndefined();
     }
   });
 });

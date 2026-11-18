@@ -394,6 +394,65 @@ describe("personal branch status", () => {
     expect(fs.existsSync(repo.filePath("n"))).toBe(false);
   });
 
+  // The merge keys changes by path. On a plain object `constructor` found the inherited
+  // function, which crashed the panel, and `__proto__` set the prototype instead of
+  // adding a key, which hid the file.
+  it("merges changes to files named after Object.prototype members", async () => {
+    const names = ["constructor", "__proto__", "toString", "hasOwnProperty"];
+    await commitFiles(
+      provider,
+      repo,
+      Object.fromEntries(names.map((name) => [name, "one\n"])),
+      "baseline"
+    );
+    await createPersonalBranch();
+    for (const name of names) {
+      fs.writeFileSync(repo.filePath(name), "two\n");
+    }
+    repo.writeFile("valueOf", "new\n");
+    await refresh(provider);
+
+    const status = provider.status();
+    expect(
+      status.unstagedChanges
+        .map(({ type, path }) => ({ type, path }))
+        .sort((a, b) => a.path.localeCompare(b.path))
+    ).toEqual(
+      [...names]
+        .sort((a, b) => a.localeCompare(b))
+        .map((path) => ({ type: LoreChangeType.MODIFY, path }))
+    );
+    expect(status.untrackedChanges).toEqual([
+      { type: LoreChangeType.ADD, path: "valueOf" },
+    ]);
+  });
+
+  // Branch diff paths come from revisions on the server.
+  it("merges branch diff changes to files named after Object.prototype members", async () => {
+    await commitFiles(provider, repo, { "a.verse": "one\n" }, "baseline");
+    await createPersonalBranch();
+    await commitFiles(
+      provider,
+      repo,
+      // Not an object literal, where `__proto__:` would set the prototype.
+      Object.fromEntries(
+        ["constructor", "__proto__", "isPrototypeOf"].map((name) => [
+          name,
+          "new\n",
+        ])
+      ),
+      "add files on personal"
+    );
+    await refresh(provider);
+
+    expect(
+      provider
+        .status()
+        .untrackedChanges.map((c) => c.path)
+        .sort((a, b) => a.localeCompare(b))
+    ).toEqual(["__proto__", "constructor", "isPrototypeOf"]);
+  });
+
   describe("reverting paths outside the repository", () => {
     let outside: string;
 

@@ -9,7 +9,7 @@ import {
 import { LoreSourceControl } from "../sourceControlProvider/loreSourceControl";
 import { loreUri } from "../util/loreUri";
 import { overlay } from "../overlay/overlay";
-import { substringAfterLastOccurence } from "../util/util";
+import { ownProperty, substringAfterLastOccurence } from "../util/util";
 
 const changeTypeMap: Record<LoreChangeType, string> = {
   [LoreChangeType.ADD]: l10n.t("Added"),
@@ -66,7 +66,8 @@ export class LoreBranchDiffTreeItem extends TreeItem {
     if (extension === name) {
       extension = "";
     }
-    this.iconPath = overlay.fileExtensionIconPaths[extension] || ThemeIcon.File;
+    this.iconPath =
+      ownProperty(overlay.fileExtensionIconPaths, extension) || ThemeIcon.File;
     this.resourceUri = loreUri(
       this.loreSourceControl.getRepositoryId(),
       change.path,

@@ -12,7 +12,7 @@ import {
   MIN_VALID_BRANCH_CREATED_MS,
   parseBranchList,
 } from "../loreProvider/loreLibParsers";
-import { LoreBranch } from "../loreProvider/loreProvider";
+import { LoreBranch, LoreBranchCategory } from "../loreProvider/loreProvider";
 import { makeOfflineRepo, OfflineRepo } from "./fixtures/offlineRepo";
 import { commitFiles, createProvider, refresh } from "./helpers";
 
@@ -55,6 +55,24 @@ const branchListEntry = (
   }) as unknown as LoreEvent;
 
 describe("parseBranchList", () => {
+  // The category is the server's text; only known categories map to one.
+  it("reads unknown categories, including Object.prototype member names, as default", () => {
+    const branches = parseBranchList(
+      ["personal", "constructor", "__proto__", "toString", "other"].map(
+        (category, i) =>
+          branchListEntry({ id: `b${i}`, name: `n${i}-${category}`, category })
+      )
+    );
+
+    expect(branches.map((b) => b.category)).toEqual([
+      LoreBranchCategory.PERSONAL,
+      LoreBranchCategory.DEFAULT,
+      LoreBranchCategory.DEFAULT,
+      LoreBranchCategory.DEFAULT,
+      LoreBranchCategory.DEFAULT,
+    ]);
+  });
+
   it("dedupes local and remote entries by id, preferring the local entry", () => {
     const events = [
       branchListEntry({ id: "b1", name: "main", latest: "rev-local" }),
