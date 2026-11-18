@@ -24,6 +24,7 @@ import {
 import { LoreBranchDiffProvider } from "./branchListProvider/loreBranchDiffProvider";
 import { LoreFileAuditController } from "./blame/loreFileAuditController";
 import { LoreCurrentLineBlameController } from "./blame/loreCurrentLineBlameController";
+import { LoreBlameStore } from "./blame/loreBlameStore";
 import { LoreBranchDiffTreeItem } from "./branchListProvider/loreBranchDiffTreeItem";
 import { setExtensionDisposing } from "./util/extensionGlobalState";
 import {
@@ -63,6 +64,7 @@ let loreBranchListTreeView: vscode.TreeView<LoreBranchListNode>;
 let loreBranchDiffProvider: LoreBranchDiffProvider;
 let loreFileAuditController: LoreFileAuditController;
 let loreCurrentLineBlameController: LoreCurrentLineBlameController;
+let loreBlameStore: LoreBlameStore;
 let loreBranchDiffTreeView: vscode.TreeView<LoreBranchDiffTreeItem>;
 let resourceDiagnostics: ResourceDiagnostics | undefined;
 const workspaceInitPromises: Promise<void>[] = [];
@@ -269,14 +271,26 @@ export async function activate(context: vscode.ExtensionContext) {
     context.subscriptions.push(loreBranchDiffProvider);
   }
 
+  if (!loreBlameStore) {
+    loreBlameStore = new LoreBlameStore({
+      onListenerError: (e) =>
+        logger.error("Blame listener failed: " + errorMessage(e)),
+    });
+    context.subscriptions.push(loreBlameStore);
+  }
+
   if (!loreFileAuditController) {
-    loreFileAuditController = new LoreFileAuditController(logger);
+    loreFileAuditController = new LoreFileAuditController(
+      logger,
+      loreBlameStore
+    );
     context.subscriptions.push(loreFileAuditController);
   }
 
   if (!loreCurrentLineBlameController) {
     loreCurrentLineBlameController = new LoreCurrentLineBlameController(
       logger,
+      loreBlameStore,
       (uri) => {
         const workspace = vscode.workspace.getWorkspaceFolder(uri);
         return workspace

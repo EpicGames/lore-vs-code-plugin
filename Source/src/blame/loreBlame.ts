@@ -53,6 +53,11 @@ export interface ResolveFileBlameOptions {
   token?: LoreBlameCancellation;
   /** As `LoreFileAuditOptions.relogin`. */
   relogin?: boolean;
+  /**
+   * Called once the walk has ended, before the revision details are in, which can
+   * take as long again. Rejecting fails the call.
+   */
+  afterWalk?: () => Promise<void>;
 }
 
 /** One native call per revision; a file touched by hundreds would otherwise start them all at once. */
@@ -101,7 +106,7 @@ export class LoreBlameResolver {
     revision: string,
     options: ResolveFileBlameOptions = {}
   ): Promise<LoreBlameBlock[]> {
-    const { onUpdate, token, relogin } = options;
+    const { onUpdate, token, relogin, afterWalk } = options;
     const cancelled = () => !!token?.isCancellationRequested;
     // Lookups of an abandoned attempt still settle; this keeps them out of the next.
     let abandoned = false;
@@ -111,7 +116,8 @@ export class LoreBlameResolver {
         revision,
         onUpdate,
         () => abandoned || cancelled(),
-        relogin
+        relogin,
+        afterWalk
       );
     } catch (e) {
       if (!(e instanceof LoreReloggedInError) || cancelled()) {
@@ -125,7 +131,8 @@ export class LoreBlameResolver {
         revision,
         onUpdate,
         cancelled,
-        relogin
+        relogin,
+        afterWalk
       );
     }
   }
@@ -135,7 +142,8 @@ export class LoreBlameResolver {
     revision: string,
     onUpdate: ResolveFileBlameOptions["onUpdate"],
     stopped: () => boolean,
-    relogin: boolean | undefined
+    relogin: boolean | undefined,
+    afterWalk: ResolveFileBlameOptions["afterWalk"]
   ): Promise<LoreBlameBlock[]> {
     const repositoryId = this.provider.status().repositoryId;
     const blocks: LoreBlameBlock[] = [];
@@ -164,6 +172,7 @@ export class LoreBlameResolver {
       },
       { stillWanted: () => !stopped(), relogin }
     );
+    await afterWalk?.();
     await lookups.settled();
     return blocks;
   }

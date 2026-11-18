@@ -391,6 +391,42 @@ describe("LoreBlameResolver", () => {
     expect(asked).toEqual([false, undefined]);
   });
 
+  it("checks after the walk, before the revision details are in", async () => {
+    const events: string[] = [];
+    const fake = fakeProvider([attributed(1, 1, "r1")], {
+      audit: async (onRange) => {
+        onRange(attributed(1, 1, "r1"));
+        events.push("walked");
+      },
+    });
+    const resolving = newResolver(fake.provider).resolveFileBlame("/f", "", {
+      afterWalk: async () => {
+        events.push("checked");
+      },
+    });
+    await tick();
+    events.push("details");
+    await fake.releaseAll();
+    await resolving;
+
+    expect(events).toEqual(["walked", "checked", "details"]);
+  });
+
+  it("fails when the check after the walk fails", async () => {
+    const fake = fakeProvider([attributed(1, 1, "r1")]);
+    const resolving = newResolver(fake.provider).resolveFileBlame("/f", "", {
+      afterWalk: async () => {
+        throw new Error("changed");
+      },
+    });
+    // Attached before anything is awaited: the call rejects while the test waits.
+    const failed = expect(resolving).rejects.toThrow("changed");
+    await tick();
+    await fake.releaseAll();
+
+    await failed;
+  });
+
   it("does not start over after a cancel", async () => {
     let attempts = 0;
     const token = { isCancellationRequested: false };

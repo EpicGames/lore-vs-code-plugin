@@ -152,3 +152,22 @@ export const loreUriAuditParam: LoreUriAuditParam = {
 export const isLoreUriAuditParam = (
   param: LoreUriParam
 ): param is LoreUriAuditParam => param.key === "audit";
+
+/**
+ * Marks a File Audit document of the file as saved on disk, not at a revision. The
+ * value is a hash of the content when it was opened, so a file changed since opens as
+ * a new document instead of the old one, which VS Code keeps while it is open.
+ */
+export interface LoreUriDiskParam {
+  key: "disk";
+  value: string;
+}
+
+export const loreUriDiskParam = (contentHash: string): LoreUriDiskParam => ({
+  key: "disk",
+  value: contentHash,
+});
+
+export const isLoreUriDiskParam = (
+  param: LoreUriParam
+): param is LoreUriDiskParam => param.key === "disk";

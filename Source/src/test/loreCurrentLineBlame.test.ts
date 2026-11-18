@@ -6,16 +6,33 @@ import { lore } from "@lore-vcs/sdk";
 import * as path from "path";
 import { LoreBlameBlock, LoreBlameResolver } from "../blame/loreBlame";
 import {
-  auditMatchesDocument,
   blameForLine,
-  blameKey,
-  contentHash,
   ghostTextLabel,
-  isInsideRepository,
-  LoreBlameEntry,
-  LoreBlameStore,
   mayHaveBlame,
 } from "../blame/loreCurrentLineBlame";
+import {
+  auditJob,
+  auditMatchesDocument,
+  blameKey,
+  contentHash,
+  FileChangedDuringAuditError,
+  LoreBlameEntry,
+  LoreBlameStore,
+  revisionBlameKey,
+  textHash,
+} from "../blame/loreBlameStore";
+
+/** A store with `onChange` listening, as the controllers do. */
+const makeStore = (
+  onChange: (key: string) => void = () => {},
+  maxEntries?: number,
+  retryFailedMs?: number,
+  now?: () => number
+) => {
+  const store = new LoreBlameStore({ maxEntries, retryFailedMs, now });
+  store.onDidChange(onChange);
+  return store;
+};
 import { LoreLibProvider } from "../loreProvider/loreLibProvider";
 import {
   LoreChangeType,
@@ -24,6 +41,7 @@ import {
 } from "../loreProvider/loreProvider";
 import { makeOfflineRepo, OfflineRepo } from "./fixtures/offlineRepo";
 import { commitFiles, createProvider, refresh } from "./helpers";
+import { isInsideRepository } from "../util/util";
 import { createNullLogger } from "./vscodeMock";
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -48,7 +66,7 @@ const controlledJob = () => {
 describe("LoreBlameStore", () => {
   it("runs one audit at a time", async () => {
     const { job, runs, finish } = controlledJob();
-    const store = new LoreBlameStore(() => {});
+    const store = makeStore(() => {});
 
     store.request("a", job);
     store.request("b", job);
@@ -60,7 +78,7 @@ describe("LoreBlameStore", () => {
 
   it("lets only the latest request wait, so passing files are not audited", async () => {
     const { job, runs, finish } = controlledJob();
-    const store = new LoreBlameStore(() => {});
+    const store = makeStore(() => {});
 
     store.request("a", job);
     store.request("b", job);
@@ -73,7 +91,7 @@ describe("LoreBlameStore", () => {
 
   it("drops the waiting audit when focus returns to the running one", async () => {
     const { job, runs, finish } = controlledJob();
-    const store = new LoreBlameStore(() => {});
+    const store = makeStore(() => {});
 
     store.request("a", job);
     store.request("b", job);
@@ -86,7 +104,7 @@ describe("LoreBlameStore", () => {
 
   it("keeps the waiting audit when it is the one asked for again", async () => {
     const { job, runs, finish } = controlledJob();
-    const store = new LoreBlameStore(() => {});
+    const store = makeStore(() => {});
 
     store.request("a", job);
     store.request("b", job);
@@ -98,7 +116,7 @@ describe("LoreBlameStore", () => {
 
   it("reuses a finished or running audit instead of starting another", async () => {
     const { job, runs, finish } = controlledJob();
-    const store = new LoreBlameStore(() => {});
+    const store = makeStore(() => {});
 
     const running = store.request("a", job);
     expect(store.request("a", job)).toBe(running);
@@ -112,7 +130,7 @@ describe("LoreBlameStore", () => {
   it("keeps a failure until the retry interval has passed", async () => {
     const { job, runs, finish } = controlledJob();
     let now = 0;
-    const store = new LoreBlameStore(
+    const store = makeStore(
       () => {},
       16,
       1000,
@@ -138,7 +156,7 @@ describe("LoreBlameStore", () => {
       const changes: string[] = [];
       // A clock that stands still: only the timer can make the entry due, as when it
       // fires a little before the interval has passed by the clock.
-      const store = new LoreBlameStore(
+      const store = makeStore(
         (key) => changes.push(key),
         16,
         1000,
@@ -177,7 +195,7 @@ describe("LoreBlameStore", () => {
 
   it("evicts the least recently requested entries, never the running one", async () => {
     const { job, finish } = controlledJob();
-    const store = new LoreBlameStore(() => {}, 2);
+    const store = makeStore(() => {}, 2);
 
     store.request("a", job);
     await finish("a");
@@ -193,7 +211,7 @@ describe("LoreBlameStore", () => {
 
   it("keeps the running and the waiting entry even over the limit", () => {
     const { job } = controlledJob();
-    const store = new LoreBlameStore(() => {}, 1);
+    const store = makeStore(() => {}, 1);
 
     store.request("a", job);
     store.request("b", job);
@@ -205,7 +223,7 @@ describe("LoreBlameStore", () => {
   it("waits twice as long before each retry of a file that keeps failing", async () => {
     let now = 0;
     let runs = 0;
-    const store = new LoreBlameStore(
+    const store = makeStore(
       () => {},
       16,
       1000,
@@ -234,7 +252,7 @@ describe("LoreBlameStore", () => {
   it("stays silent about an entry that has been replaced", async () => {
     let now = 0;
     const changes: string[] = [];
-    const store = new LoreBlameStore(
+    const store = makeStore(
       (key) => changes.push(key),
       16,
       1000,
@@ -255,9 +273,227 @@ describe("LoreBlameStore", () => {
     expect(changes).toEqual([]);
   });
 
+  it("starts an explicit request at once, beside a running one", () => {
+    const { job, runs } = controlledJob();
+    const store = makeStore();
+
+    store.request("a", job);
+    store.request("b", job, { explicit: true });
+
+    expect(runs).toEqual(["a", "b"]);
+    expect(store.get("b")?.state).toBe("running");
+  });
+
+  it("starts a waiting entry at once when it is asked for explicitly", async () => {
+    const { job, runs, finish } = controlledJob();
+    const store = makeStore();
+
+    store.request("a", job);
+    store.request("b", job);
+    store.request("b", job, { explicit: true });
+    expect(runs).toEqual(["a", "b"]);
+
+    await finish("a");
+    expect(runs).toEqual(["a", "b"]);
+  });
+
+  it("does not drop an explicit audit for later requests", () => {
+    const { job, runs } = controlledJob();
+    const store = makeStore();
+
+    store.request("a", job);
+    store.request("b", job, { explicit: true });
+    store.request("c", job);
+    store.request("d", job);
+
+    expect(store.get("b")?.state).toBe("running");
+    expect(store.get("c")).toBeUndefined();
+    expect(runs).toEqual(["a", "b"]);
+  });
+
+  it("retries a failed entry at once when it is asked for explicitly", async () => {
+    const { job, runs, finish } = controlledJob();
+    const store = makeStore(
+      () => {},
+      16,
+      60_000,
+      () => 0
+    );
+
+    store.request("a", job);
+    await finish("a", false);
+    store.request("a", job);
+    expect(runs).toEqual(["a"]);
+
+    store.request("a", job, { explicit: true });
+    expect(runs).toEqual(["a", "a"]);
+  });
+
+  it("keeps the error a failed audit ended with", async () => {
+    const failure = new Error("file not found");
+    const store = makeStore();
+
+    const entry = store.request("a", async () => {
+      throw failure;
+    });
+    await tick();
+
+    expect(entry.state).toBe("failed");
+    expect(entry.error).toBe(failure);
+  });
+
+  it("does not evict a retained entry until it is released", async () => {
+    const { job, finish } = controlledJob();
+    const store = makeStore(() => {}, 1);
+
+    const a = store.request("a", job);
+    const release = store.retain(a);
+    await finish("a");
+    store.request("b", job);
+    await finish("b");
+    expect(store.get("a")).toBe(a);
+
+    release();
+    store.request("c", job);
+    await finish("c");
+    expect(store.get("a")).toBeUndefined();
+  });
+
+  it("drops an entry whose file changed under the audit, with no backoff", async () => {
+    const changes: string[] = [];
+    let runs = 0;
+    const store = makeStore(
+      (key) => changes.push(key),
+      16,
+      60_000,
+      () => 0
+    );
+    const changing = async () => {
+      runs++;
+      throw new FileChangedDuringAuditError("/f", true);
+    };
+
+    const first = store.request("a", async (entry) => {
+      entry.blocks = [
+        {
+          lineFirst: 1,
+          lineLast: 1,
+          repository: "repo",
+          outcome: LoreFileAuditOutcome.ATTRIBUTED,
+          revision: "r1",
+        },
+      ];
+      return changing();
+    });
+    await tick();
+    expect(first.state).toBe("failed");
+    // Blocks of the other content must not show.
+    expect(first.blocks).toEqual([]);
+    expect(changes).toEqual(["a"]);
+    expect(store.get("a")).toBeUndefined();
+
+    store.request("a", changing);
+    await tick();
+    expect(runs).toBe(2);
+  });
+
+  it("starts a passive request at once while only an explicit audit runs", () => {
+    const { job, runs } = controlledJob();
+    const store = makeStore();
+
+    store.request("a", job, { explicit: true });
+    store.request("b", job);
+
+    expect(runs).toEqual(["a", "b"]);
+  });
+
+  it("runs File Audit's own job for a waiting entry it promotes", async () => {
+    const ran: string[] = [];
+    const job = (name: string) => () => {
+      ran.push(name);
+      return new Promise<void>(() => {});
+    };
+    const store = makeStore();
+
+    store.request("a", job("passive a"));
+    store.request("b", job("passive b"));
+    store.request("b", job("explicit b"), { explicit: true });
+
+    expect(ran).toEqual(["passive a", "explicit b"]);
+  });
+
+  it("does not start the waiting entry when an explicit audit finishes", async () => {
+    const { job, runs, finish } = controlledJob();
+    const store = makeStore();
+
+    store.request("a", job);
+    store.request("x", job, { explicit: true });
+    store.request("b", job);
+    await finish("x");
+    expect(runs).toEqual(["a", "x"]);
+
+    await finish("a");
+    expect(runs).toEqual(["a", "x", "b"]);
+  });
+
+  it("finishes its bookkeeping when a listener throws", async () => {
+    const { job, runs, finish } = controlledJob();
+    const errors: unknown[] = [];
+    const heard: string[] = [];
+    const store = new LoreBlameStore({
+      onListenerError: (e) => errors.push(e),
+    });
+    store.onDidChange(() => {
+      throw new Error("listener");
+    });
+    store.onDidChange((key) => heard.push(key));
+
+    store.request("a", job);
+    store.request("b", job);
+    await finish("a");
+
+    expect(runs).toEqual(["a", "b"]);
+    expect(heard).toEqual(["a"]);
+    expect(errors).toHaveLength(1);
+  });
+
+  it("counts a file that was other content from the start as an ordinary failure", async () => {
+    let runs = 0;
+    const store = makeStore(
+      () => {},
+      16,
+      60_000,
+      () => 0
+    );
+    const notOnDisk = async () => {
+      runs++;
+      throw new FileChangedDuringAuditError("/f", false);
+    };
+
+    store.request("a", notOnDisk);
+    await tick();
+    expect(store.get("a")?.state).toBe("failed");
+    store.request("a", notOnDisk);
+    expect(runs).toBe(1);
+  });
+
+  it("stops calling a listener once it is disposed", async () => {
+    const changes: string[] = [];
+    const store = new LoreBlameStore();
+    const subscription = store.onDidChange((key) => changes.push(key));
+
+    store.request("a", async () => {});
+    await tick();
+    subscription.dispose();
+    store.request("b", async () => {});
+    await tick();
+
+    expect(changes).toEqual(["a"]);
+  });
+
   it("reports changes of the entries it still holds", async () => {
     const changes: string[] = [];
-    const store = new LoreBlameStore((key) => changes.push(key));
+    const store = makeStore((key) => changes.push(key));
 
     store.request("a", async (_entry, onUpdate) => onUpdate());
     await tick();
@@ -268,7 +504,7 @@ describe("LoreBlameStore", () => {
   it("starts nothing queued and reports nothing after dispose", async () => {
     const { job, runs, finish } = controlledJob();
     const changes: string[] = [];
-    const store = new LoreBlameStore((key) => changes.push(key));
+    const store = makeStore((key) => changes.push(key));
 
     store.request("a", job);
     store.request("b", job);
@@ -380,6 +616,185 @@ describe("blameKey", () => {
     );
     expect(blameKey(s, "a.ts", contentHash("one\n"))).not.toBe(
       blameKey(s, "a.ts", contentHash("two\n"))
+    );
+  });
+});
+
+describe("auditJob", () => {
+  const entry = (): LoreBlameEntry => ({
+    key: "k",
+    state: "running",
+    blocks: [],
+  });
+  const token = { isCancellationRequested: false };
+  /** A resolver whose audit runs `during` while it walks. */
+  const resolver = (during: () => void = () => {}) => ({
+    revisions: [] as string[],
+    async resolveFileBlame(
+      _path: string,
+      revision: string,
+      options: {
+        onUpdate?: (blocks: LoreBlameBlock[]) => void;
+        afterWalk?: () => Promise<void>;
+      } = {}
+    ) {
+      this.revisions.push(revision);
+      during();
+      await options.afterWalk?.();
+      options.onUpdate?.([]);
+      return [];
+    },
+  });
+  /** File contents served to the job, changeable in the middle of an audit. */
+  const disk = (initial: string) => {
+    const file = { content: initial, reads: 0 };
+    const readBytes = async () => {
+      file.reads++;
+      return new TextEncoder().encode(file.content);
+    };
+    return { file, readBytes };
+  };
+
+  it("audits a file on disk that stays as it was", async () => {
+    const { file, readBytes } = disk("one\n");
+    const audit = resolver();
+
+    await auditJob(audit, "/f", { revision: "", readBytes })(
+      entry(),
+      () => {},
+      token
+    );
+
+    expect(audit.revisions).toEqual([""]);
+    expect(file.reads).toBe(2);
+  });
+
+  it("fails an audit of a file that changes on disk while it runs", async () => {
+    const { file, readBytes } = disk("one\n");
+    // Same line count, other content.
+    const audit = resolver(() => (file.content = "two\n"));
+
+    await expect(
+      auditJob(audit, "/f", { revision: "", readBytes })(
+        entry(),
+        () => {},
+        token
+      )
+    ).rejects.toBeInstanceOf(FileChangedDuringAuditError);
+  });
+
+  it("fails before auditing a file that is no longer the expected content", async () => {
+    const { readBytes } = disk("two\n");
+    const audit = resolver();
+
+    await expect(
+      auditJob(audit, "/f", {
+        revision: "",
+        expectedContentHash: contentHash(new TextEncoder().encode("one\n")),
+        readBytes,
+      })(entry(), () => {}, token)
+    ).rejects.toBeInstanceOf(FileChangedDuringAuditError);
+    expect(audit.revisions).toEqual([]);
+  });
+
+  it("keeps blocks that arrive after a failed check out of the entry", async () => {
+    const { file, readBytes } = disk("one\n");
+    const block = (lineFirst: number): LoreBlameBlock => ({
+      lineFirst,
+      lineLast: lineFirst,
+      repository: "repo",
+      outcome: LoreFileAuditOutcome.ATTRIBUTED,
+      revision: "r1",
+    });
+    const audit = {
+      async resolveFileBlame(
+        _path: string,
+        _revision: string,
+        options: {
+          onUpdate?: (blocks: LoreBlameBlock[]) => void;
+          afterWalk?: () => Promise<void>;
+        }
+      ) {
+        options.onUpdate?.([block(1)]);
+        file.content = "two\n";
+        try {
+          await options.afterWalk?.();
+        } catch (e) {
+          // A lookup started during the walk settles after the check failed.
+          options.onUpdate?.([block(1), block(2)]);
+          throw e;
+        }
+        return [];
+      },
+    };
+    const audited = entry();
+
+    await expect(
+      auditJob(audit, "/f", { revision: "", readBytes })(
+        audited,
+        () => {},
+        token
+      )
+    ).rejects.toBeInstanceOf(FileChangedDuringAuditError);
+    expect(audited.blocks.map((b) => b.lineFirst)).toEqual([1]);
+  });
+
+  it("fails before the walk when the file is not the document's text", async () => {
+    const { readBytes } = disk("on disk\n");
+    const audit = resolver();
+
+    const failure = auditJob(audit, "/f", {
+      revision: "",
+      expectedTextHash: textHash("in the editor\n"),
+      readBytes,
+    })(entry(), () => {}, token);
+
+    await expect(failure).rejects.toMatchObject({ duringWalk: false });
+    expect(audit.revisions).toEqual([]);
+  });
+
+  it("accepts a file whose text differs from the document only in line endings and BOM", async () => {
+    const { readBytes } = disk("\uFEFFone\r\ntwo\r\n");
+    const audit = resolver();
+
+    await auditJob(audit, "/f", {
+      revision: "",
+      expectedTextHash: textHash("one\ntwo\n"),
+      readBytes,
+    })(entry(), () => {}, token);
+
+    expect(audit.revisions).toEqual([""]);
+  });
+
+  it("does not read the disk for an audit at a revision", async () => {
+    const { file, readBytes } = disk("one\n");
+    const audit = resolver(() => (file.content = "two\n"));
+
+    await auditJob(audit, "/f", { revision: "r1", readBytes })(
+      entry(),
+      () => {},
+      token
+    );
+
+    expect(audit.revisions).toEqual(["r1"]);
+    expect(file.reads).toBe(0);
+  });
+});
+
+describe("revisionBlameKey", () => {
+  it("differs from the key of the file on disk, and between revisions", () => {
+    const status = {
+      repositoryId: "repo",
+      localRevision: { hash: "r1" },
+    } as unknown as LoreRepositoryState;
+    expect(revisionBlameKey("repo", "r1", "a.ts")).not.toBe(
+      blameKey(status, "a.ts", contentHash(""))
+    );
+    expect(revisionBlameKey("repo", "r1", "a.ts")).not.toBe(
+      revisionBlameKey("repo", "r2", "a.ts")
+    );
+    expect(revisionBlameKey("repo", "r1", "a.ts")).toBe(
+      revisionBlameKey("repo", "r1", "a.ts")
     );
   });
 });

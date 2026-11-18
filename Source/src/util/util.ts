@@ -48,3 +48,22 @@ export const substringAfterLastOccurence = (str: string, separator: string) => {
 
 export const errorMessage = (e: unknown): string =>
   e instanceof Error ? e.message : String(e);
+
+/**
+ * Whether `absolutePath` is under `repoRootPath`. `paths` is the platform's path module,
+ * a parameter so both platforms' rules can be tested: on Windows a file on another drive
+ * has no relative path, and `path.relative` answers an absolute one instead.
+ */
+export const isInsideRepository = (
+  repoRootPath: string,
+  absolutePath: string,
+  paths: Pick<typeof path, "relative" | "isAbsolute" | "sep"> = path
+) => {
+  const relative = paths.relative(repoRootPath, absolutePath);
+  return (
+    relative !== "" &&
+    !paths.isAbsolute(relative) &&
+    relative !== ".." &&
+    !relative.startsWith(`..${paths.sep}`)
+  );
+};

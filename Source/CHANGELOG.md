@@ -16,9 +16,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - Moved and copied files shown as their own change types, with diffs against the file they came from.
 - Revision History and File History views: browse earlier revisions of the repository or of a
   single file, and compare a file with an earlier revision.
-- File Audit: from the Lore menu in the file explorer, or for a file in the Revision History or
-  File History view, open a file as it was committed at that revision, with the author, date and message of
-  the revision that last changed each block of lines.
+- File Audit: open a file with the author, date and message of the revision that last changed
+  each block of lines. From the Lore menu in the file explorer, the file is shown as saved, and
+  lines changed locally show as not committed. From the Revision History or File History view, it
+  is shown as committed at that revision. File Audit and current-line blame share their results.
 - Current-line blame (`lore-vs-code.blame.currentLine`): the author, date and message of the
   revision that last changed the cursor's line, shown at the end of the line, with the full
   details in a hover. Lines changed locally show as not committed. A file with unsaved changes

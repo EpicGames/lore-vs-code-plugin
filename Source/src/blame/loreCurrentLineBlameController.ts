@@ -3,22 +3,24 @@
 import * as vscode from "vscode";
 import { LoreProvider } from "../loreProvider/loreProvider";
 import { LoreSourceControl } from "../sourceControlProvider/loreSourceControl";
-import { toRepoRelativeUriPath } from "../util/util";
+import { isInsideRepository, toRepoRelativeUriPath } from "../util/util";
 import { auditedLineCount, LoreBlameBlock } from "./loreBlame";
 import { blameHoverContent } from "./loreBlameFormat";
 import {
-  auditMatchesDocument,
   blameForLine,
+  ghostTextLabel,
+  mayHaveBlame,
+} from "./loreCurrentLineBlame";
+import {
+  auditMatchesDocument,
   blameKey,
   contentHash,
-  ghostTextLabel,
-  isInsideRepository,
+  auditJob,
   LoreBlameEntry,
-  LoreBlameJob,
   LoreBlameStore,
-  mayHaveBlame,
   syncedRevisionOf,
-} from "./loreCurrentLineBlame";
+  textHash,
+} from "./loreBlameStore";
 
 export const CURRENT_LINE_BLAME_SETTING = "blame.currentLine";
 
@@ -54,7 +56,6 @@ const isEnabled = () =>
 export class LoreCurrentLineBlameController
   implements vscode.HoverProvider, vscode.Disposable
 {
-  private store = new LoreBlameStore((key) => this.onBlameChanged(key));
   private decorationType = vscode.window.createTextEditorDecorationType({
     after: {
       color: new vscode.ThemeColor("editorCodeLens.foreground"),
@@ -65,7 +66,12 @@ export class LoreCurrentLineBlameController
   });
   private ghostText?: GhostText;
   /** Hashing the text on every cursor move would cost as much as the file is long. */
-  private hashCache?: { uri: string; version: number; hash: string };
+  private hashCache?: {
+    uri: string;
+    version: number;
+    hash: string;
+    textHash?: string;
+  };
   private shownKey?: string;
   private updateTimer?: ReturnType<typeof setTimeout>;
   /** Lookups started before dispose can still settle and ask for an update. */
@@ -74,14 +80,17 @@ export class LoreCurrentLineBlameController
   private statusListeners = new Map<LoreProvider, () => void>();
   private disposables: vscode.Disposable[] = [];
 
+  /** `store` is shared with File Audit, so either feature's audits serve the other. */
   constructor(
     private readonly logger: vscode.LogOutputChannel,
+    private readonly store: LoreBlameStore,
     private readonly sourceControlFor: (
       uri: vscode.Uri
     ) => LoreSourceControl | undefined
   ) {
     this.disposables.push(
       this.decorationType,
+      store.onDidChange((key) => this.onBlameChanged(key)),
       vscode.window.onDidChangeActiveTextEditor(() => this.scheduleUpdate(0)),
       vscode.window.onDidChangeTextEditorSelection((e) => {
         if (e.textEditor === vscode.window.activeTextEditor) {
@@ -128,7 +137,6 @@ export class LoreCurrentLineBlameController
   dispose(): void {
     this.disposed = true;
     clearTimeout(this.updateTimer);
-    this.store.dispose();
     this.unwatchStatus();
     this.disposables.forEach((d) => d.dispose());
     this.disposables = [];
@@ -214,16 +222,28 @@ export class LoreCurrentLineBlameController
       return;
     }
 
-    // The document is not dirty, so its text is what the audit reads on disk.
+    // The document is not dirty, so its text should be what the audit reads on disk.
+    const hashes = this.savedHashes(editor.document);
     const key = blameKey(
       status,
       toRepoRelativeUriPath(repoRootPath, uri.fsPath),
-      this.savedContentHash(editor.document)
+      hashes.hash
     );
     this.shownKey = key;
     const entry = this.store.request(
       key,
-      this.auditJob(sourceControl, uri.fsPath)
+      // No revision: Lore audits the file on disk and reports local edits itself.
+      // Nobody asked for this audit, so it starts no relogin prompt, which would hold
+      // the only audit slot until answered. The status refresh asks for the login, and
+      // a failed audit is retried.
+      auditJob(sourceControl.getBlameResolver(), uri.fsPath, {
+        revision: "",
+        relogin: false,
+        // Unless VS Code has not reloaded a document changed outside it: the audit
+        // fails then, rather than store blame of other content under this key, where
+        // File Audit would find it too.
+        expectedTextHash: hashes.textHash,
+      })
     );
     this.refreshIncompleteDetails(sourceControl, entry);
     if (!auditMatchesDocument(entry, auditedLineCount(editor.document))) {
@@ -240,15 +260,26 @@ export class LoreCurrentLineBlameController
     this.show(editor, line, label, block);
   }
 
-  private savedContentHash(document: vscode.TextDocument) {
+  /**
+   * The key's hash of the document's text, and for a UTF-8 document the hash to check
+   * the file on disk against, which the audit decodes as UTF-8.
+   */
+  private savedHashes(document: vscode.TextDocument) {
     const uri = document.uri.toString();
     const cache = this.hashCache;
     if (cache?.uri === uri && cache.version === document.version) {
-      return cache.hash;
+      return cache;
     }
-    const hash = contentHash(document.getText());
-    this.hashCache = { uri, version: document.version, hash };
-    return hash;
+    const text = document.getText();
+    const utf8 =
+      document.encoding === "utf8" || document.encoding === "utf8bom";
+    this.hashCache = {
+      uri,
+      version: document.version,
+      hash: contentHash(text),
+      textHash: utf8 ? textHash(text) : undefined,
+    };
+    return this.hashCache;
   }
 
   /** Lookups that failed, or names that did not resolve, may work by now. */
@@ -272,28 +303,6 @@ export class LoreCurrentLineBlameController
       .refreshIncompleteDetails(entry.blocks, () =>
         this.onBlameChanged(entry.key)
       );
-  }
-
-  private auditJob(
-    sourceControl: LoreSourceControl,
-    absolutePath: string
-  ): LoreBlameJob {
-    return async (entry, onUpdate, token) => {
-      // No revision: Lore audits the file on disk and reports local edits itself.
-      await sourceControl
-        .getBlameResolver()
-        .resolveFileBlame(absolutePath, "", {
-          token,
-          // Nobody asked for this audit: a relogin prompt would hold the only audit
-          // slot until answered. The status refresh asks for the login, and a failed
-          // audit is retried.
-          relogin: false,
-          onUpdate: (blocks) => {
-            entry.blocks = blocks;
-            onUpdate();
-          },
-        });
-    };
   }
 
   private unwatchStatus() {

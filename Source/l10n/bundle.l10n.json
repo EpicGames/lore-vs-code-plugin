@@ -46,14 +46,15 @@
 	"Linked repository unavailable": "Linked repository unavailable",
 	"Content unavailable": "Content unavailable",
 	"Unresolved": "Unresolved",
-	"File audit is only available for files committed at the audited revision: {0}": "File audit is only available for files committed at the audited revision: {0}",
 	"Auditing {0}": "Auditing {0}",
 	"File audit failed: {0}": "File audit failed: {0}",
+	"File audit could not open the file: {0}": "File audit could not open the file: {0}",
+	"The file changed during the audit. Run File Audit again.": "The file changed during the audit. Run File Audit again.",
+	"The file changed while it was being opened. Run File Audit again.": "The file changed while it was being opened. Run File Audit again.",
 	"Revision {0}": "Revision {0}",
 	"File audit, read-only": "File audit, read-only",
 	"{0} (linked repository)": "{0} (linked repository)",
 	"From linked repository {0}": "From linked repository {0}",
 	"Starting over after sign-in": "Starting over after sign-in",
-	"Audit cancelled": "Audit cancelled",
 	"Audit failed": "Audit failed"
 }

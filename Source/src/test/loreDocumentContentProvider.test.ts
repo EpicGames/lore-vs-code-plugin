@@ -5,7 +5,16 @@ import { Uri } from "vscode";
 import { LoreDocumentContentProvider } from "../documentContentProvider/loreDocumentContentProvider";
 import type { LoreSourceControl } from "../sourceControlProvider/loreSourceControl";
 import { RevisionFileStore } from "../sourceControlProvider/revisionFileStore";
-import { loreEmptyResourceUri, loreUri } from "../util/loreUri";
+import * as fs from "fs";
+import * as os from "os";
+import * as path from "path";
+import {
+  loreEmptyResourceUri,
+  loreUri,
+  loreUriAuditParam,
+  loreUriDiskParam,
+} from "../util/loreUri";
+import { contentHash } from "../blame/loreBlameStore";
 import { createNullLogger } from "./vscodeMock";
 import { makeOfflineRepo, OfflineRepo } from "./fixtures/offlineRepo";
 import { commitFiles, createProvider } from "./helpers";
@@ -47,6 +56,77 @@ describe("LoreDocumentContentProvider", () => {
         { isCancellationRequested: true } as any
       )
     ).rejects.toThrow("Canceled");
+  });
+
+  it("serves a disk audit document from the file on disk, without a byte order mark", async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "lore-disk-"));
+    const bytes = Buffer.from("\uFEFFsaved\nedit\n");
+    fs.writeFileSync(path.join(root, "a.verse"), bytes);
+    const sourceControl = {
+      getRepoRootPath: () => root,
+      getRevisionFile: () => {
+        throw new Error("a disk document must not read a revision");
+      },
+    } as unknown as LoreSourceControl;
+
+    const content = await makeProvider(
+      new Map([["repo-1", sourceControl]])
+    ).provideTextDocumentContent(
+      loreUri("repo-1", "a.verse", undefined, [
+        loreUriAuditParam,
+        loreUriDiskParam(contentHash(bytes)),
+      ]),
+      liveToken
+    );
+    fs.rmSync(root, { recursive: true, force: true });
+
+    expect(content).toBe("saved\nedit\n");
+  });
+
+  it("refuses a disk audit document whose file no longer holds the bytes it names", async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "lore-disk-"));
+    fs.writeFileSync(path.join(root, "a.verse"), "saved later\n");
+    const sourceControl = {
+      getRepoRootPath: () => root,
+    } as unknown as LoreSourceControl;
+
+    const reading = makeProvider(
+      new Map([["repo-1", sourceControl]])
+    ).provideTextDocumentContent(
+      loreUri("repo-1", "a.verse", undefined, [
+        loreUriAuditParam,
+        loreUriDiskParam(contentHash(Buffer.from("opened\n"))),
+      ]),
+      liveToken
+    );
+
+    await expect(reading).rejects.toThrow(
+      "The file changed while it was being opened"
+    );
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it("refuses a disk audit document outside the repository", async () => {
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), "lore-disk-"));
+    const root = path.join(base, "repo");
+    fs.mkdirSync(root);
+    fs.writeFileSync(path.join(base, "secret.txt"), "outside\n");
+    const sourceControl = {
+      getRepoRootPath: () => root,
+    } as unknown as LoreSourceControl;
+
+    const reading = makeProvider(
+      new Map([["repo-1", sourceControl]])
+    ).provideTextDocumentContent(
+      loreUri("repo-1", "../secret.txt", undefined, [
+        loreUriAuditParam,
+        loreUriDiskParam("hash"),
+      ]),
+      liveToken
+    );
+
+    await expect(reading).rejects.toThrow("Path outside the repository");
+    fs.rmSync(base, { recursive: true, force: true });
   });
 
   describe("against a real repository", () => {
