@@ -43,6 +43,9 @@ export class LoreBranchListTreeItem extends TreeItem {
         branch.id,
         [{ key: "activeBranch", value: "true" }]
       );
+    } else if (branch.archived) {
+      this.contextValue = "loreBranchArchived";
+      this.iconPath = new ThemeIcon("archive");
     } else {
       this.contextValue = "loreBranch";
     }

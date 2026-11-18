@@ -13,6 +13,10 @@ import {
   LoreRevisionAsset,
 } from "../loreProvider/loreProvider";
 import { LoreBranchListTreeItem } from "../branchListProvider/loreBranchListTreeItem";
+import {
+  LoreBranchListFilter,
+  LoreBranchListProvider,
+} from "../branchListProvider/loreBranchListProvider";
 import { LoreBranchDiffProvider } from "../branchListProvider/loreBranchDiffProvider";
 import { LoreBranchDiffTreeItem } from "../branchListProvider/loreBranchDiffTreeItem";
 import { getResourceDiagnostics } from "../util/resourceDiagnostics";
@@ -36,6 +40,7 @@ export interface LoreCommandDeps extends ExtraCommandContext {
   loreAssetHistoryProvider: LoreAssetHistoryProvider;
   loreBranchDiffProvider: LoreBranchDiffProvider;
   loreFileAuditController: LoreFileAuditController;
+  loreBranchListProvider: LoreBranchListProvider;
   loreCommitHistoryTreeView: vscode.TreeView<LoreCommitHistoryNode>;
   loreAssetHistoryTreeView: vscode.TreeView<LoreCommitHistoryTreeItem>;
   loreBranchDiffTreeView: vscode.TreeView<LoreBranchDiffTreeItem>;
@@ -505,6 +510,15 @@ const loreVSCodeCommands: LoreVSCodeCommand[] = [
       await sourceControl.createBranch(branchName.trim());
     },
   },
+  // Extensions can't declare `toggled` on a command, so each filter has an `.on` and an
+  // `.off` menu entry, shown by its `lore.branchFilter.<key>` context key, with the checkbox in the title.
+  ...(["local", "remote", "archived"] as const).flatMap(
+    (key: keyof LoreBranchListFilter) =>
+      ["on", "off"].map((state) => ({
+        name: `extension.lore-vs-code.branch-filter.${key}.${state}`,
+        fn: () => deps.loreBranchListProvider.toggleFilter(key),
+      }))
+  ),
   {
     name: "extension.lore-vs-code.switch-branch",
     fn: async (treeItem?: LoreBranchListTreeItem) => {

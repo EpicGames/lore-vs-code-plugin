@@ -509,12 +509,15 @@ const toLoreBranch = (data: LoreBranchListEntryEventData): LoreBranch => ({
       ? new Date(data.created)
       : undefined,
   archived: data.archived,
+  local: data.location === LoreBranchLocation.LOCAL,
+  remote: data.location === LoreBranchLocation.REMOTE,
 });
 
 /**
  * The list streams local and remote entries, so the same branch can appear twice.
  * Dedupe by id, preferring the local entry — it reflects the local working state —
- * and sort by branch name for display and storage.
+ * while recording every location the branch was listed at, and sort by branch name
+ * for display and storage.
  *
  * Exported for tests: an offline repository only ever produces local entries, so the
  * local/remote dedupe cannot be exercised through branchList() itself.
@@ -529,12 +532,17 @@ export const parseBranchList = (events: LoreEvent[]): LoreBranch[] => {
       continue;
     }
     const existing = branchesById.get(event.data.id);
-    if (existing && existing.location === LoreBranchLocation.LOCAL) {
-      continue;
+    const keepExisting = existing?.location === LoreBranchLocation.LOCAL;
+    const branch = keepExisting ? existing.branch : toLoreBranch(event.data);
+    if (existing) {
+      branch.local ||= existing.branch.local;
+      branch.remote ||= existing.branch.remote;
+      branch.local ||= event.data.location === LoreBranchLocation.LOCAL;
+      branch.remote ||= event.data.location === LoreBranchLocation.REMOTE;
     }
     branchesById.set(event.data.id, {
-      branch: toLoreBranch(event.data),
-      location: event.data.location,
+      branch,
+      location: keepExisting ? existing.location : event.data.location,
     });
   }
   return [...branchesById.values()]

@@ -99,7 +99,12 @@ export interface LoreBranch {
   ancestorIds: string[];
   creator: string;
   created?: Date;
+  /** Archived in the local repository. */
   archived: boolean;
+  /** Listed in the local repository. A branch can be both local and remote. */
+  local: boolean;
+  /** Listed on the remote. */
+  remote: boolean;
 }
 
 export interface LoreRepositoryState {

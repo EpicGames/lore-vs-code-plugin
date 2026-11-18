@@ -272,6 +272,36 @@
         "category": "Lore"
       },
       {
+        "command": "extension.lore-vs-code.branch-filter.local.on",
+        "title": "%lore-vs-code.commands.branch-filter.local.on%",
+        "category": "Lore"
+      },
+      {
+        "command": "extension.lore-vs-code.branch-filter.local.off",
+        "title": "%lore-vs-code.commands.branch-filter.local.off%",
+        "category": "Lore"
+      },
+      {
+        "command": "extension.lore-vs-code.branch-filter.remote.on",
+        "title": "%lore-vs-code.commands.branch-filter.remote.on%",
+        "category": "Lore"
+      },
+      {
+        "command": "extension.lore-vs-code.branch-filter.remote.off",
+        "title": "%lore-vs-code.commands.branch-filter.remote.off%",
+        "category": "Lore"
+      },
+      {
+        "command": "extension.lore-vs-code.branch-filter.archived.on",
+        "title": "%lore-vs-code.commands.branch-filter.archived.on%",
+        "category": "Lore"
+      },
+      {
+        "command": "extension.lore-vs-code.branch-filter.archived.off",
+        "title": "%lore-vs-code.commands.branch-filter.archived.off%",
+        "category": "Lore"
+      },
+      {
         "command": "extension.lore-vs-code.archive-branch",
         "title": "%lore-vs-code.commands.archive-branch%",
         "enablement": "!lore.OperationInProgress && lore.EnableBranchArchive",
@@ -428,6 +458,38 @@
           "group": "4_timeline@10"
         }
       ],
+      "lore-vs-code/branches/filter": [
+        {
+          "command": "extension.lore-vs-code.branch-filter.local.on",
+          "group": "1_filter@1",
+          "when": "!lore.branchFilter.local"
+        },
+        {
+          "command": "extension.lore-vs-code.branch-filter.local.off",
+          "group": "1_filter@1",
+          "when": "lore.branchFilter.local"
+        },
+        {
+          "command": "extension.lore-vs-code.branch-filter.remote.on",
+          "group": "1_filter@2",
+          "when": "!lore.branchFilter.remote"
+        },
+        {
+          "command": "extension.lore-vs-code.branch-filter.remote.off",
+          "group": "1_filter@2",
+          "when": "lore.branchFilter.remote"
+        },
+        {
+          "command": "extension.lore-vs-code.branch-filter.archived.on",
+          "group": "1_filter@3",
+          "when": "!lore.branchFilter.archived"
+        },
+        {
+          "command": "extension.lore-vs-code.branch-filter.archived.off",
+          "group": "1_filter@3",
+          "when": "lore.branchFilter.archived"
+        }
+      ],
       "lore-vs-code/explorer/context/filehistory": [
         {
           "command": "extension.lore-vs-code.file-history",
@@ -439,6 +501,11 @@
         }
       ],
       "view/title": [
+        {
+          "submenu": "lore-vs-code/branches/filter",
+          "group": "navigation",
+          "when": "view == lore-vs-code.views.branches"
+        },
         {
           "command": "extension.lore-vs-code.create-branch",
           "when": "view == lore-vs-code.views.branches && lore.EnableBranchCreate"
@@ -477,6 +544,30 @@
         }
       ],
       "commandPalette": [
+        {
+          "command": "extension.lore-vs-code.branch-filter.local.on",
+          "when": "false"
+        },
+        {
+          "command": "extension.lore-vs-code.branch-filter.local.off",
+          "when": "false"
+        },
+        {
+          "command": "extension.lore-vs-code.branch-filter.remote.on",
+          "when": "false"
+        },
+        {
+          "command": "extension.lore-vs-code.branch-filter.remote.off",
+          "when": "false"
+        },
+        {
+          "command": "extension.lore-vs-code.branch-filter.archived.on",
+          "when": "false"
+        },
+        {
+          "command": "extension.lore-vs-code.branch-filter.archived.off",
+          "when": "false"
+        },
         {
           "command": "extension.lore-vs-code.show-revision-file-changes",
           "when": "false"
@@ -522,6 +613,11 @@
       {
         "id": "lore-vs-code/explorer/context/filehistory",
         "label": "Lore"
+      },
+      {
+        "id": "lore-vs-code/branches/filter",
+        "label": "%lore-vs-code.submenus.branch-filter%",
+        "icon": "$(filter)"
       }
     ],
     "colors": [

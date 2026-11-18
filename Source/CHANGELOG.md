@@ -28,6 +28,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   shows nothing until it is saved. Turn it off if auditing is slow in a large repository.
 - Branches view: create, switch to and archive branches, and compare the active branch with
   another branch in the Branch Diff view.
+- Branches view filter: in the view's title bar, choose to list local, remote or archived
+  branches, in any combination. Only local branches are listed by default, the active branch is
+  always listed, and archived branches get an archive icon. The choice is kept per workspace.
 - Editor: added, modified and deleted lines are marked in the gutter, with an inline quick diff.
 - File explorer: decorations for added, modified, moved, copied and conflicting files, and ignored
   files shown grayed out.

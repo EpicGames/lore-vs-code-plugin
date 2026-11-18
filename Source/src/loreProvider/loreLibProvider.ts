@@ -1102,6 +1102,9 @@ export class LoreLibProvider extends LoreProviderBase {
     this.logger.debug("branchList");
     const preferOffline = options?.preferOffline ?? false;
     const branchListEventFilter = [LoreEventTag.BRANCH_LIST_ENTRY];
+    // Archived branches are always fetched and flagged, so the Branches view can show
+    // or hide them without another fetch.
+    const branchListArgs = { archived: true };
 
     let branchListRes: LoreFilteredResults | undefined = undefined;
     if (preferOffline) {
@@ -1110,7 +1113,9 @@ export class LoreLibProvider extends LoreProviderBase {
         branchListRes = await this.callLoreLib(
           "branchList",
           () =>
-            lore.branchList(this.globalArgs({ offline: true }), {}).asyncIter(),
+            lore
+              .branchList(this.globalArgs({ offline: true }), branchListArgs)
+              .asyncIter(),
           branchListEventFilter,
           { ...options, retryWithBackoff: undefined }
         );
@@ -1121,7 +1126,7 @@ export class LoreLibProvider extends LoreProviderBase {
     if (!branchListRes) {
       branchListRes = await this.callLoreLib(
         "branchList",
-        () => lore.branchList(this.globalArgs(), {}).asyncIter(),
+        () => lore.branchList(this.globalArgs(), branchListArgs).asyncIter(),
         branchListEventFilter,
         options
       );

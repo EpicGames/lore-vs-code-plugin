@@ -248,7 +248,10 @@ export async function activate(context: vscode.ExtensionContext) {
   }
 
   if (!loreBranchListProvider) {
-    loreBranchListProvider = new LoreBranchListProvider(logger);
+    loreBranchListProvider = new LoreBranchListProvider(
+      logger,
+      context.workspaceState
+    );
     loreBranchListTreeView = vscode.window.createTreeView(
       overlay.branchesViewId,
       {
@@ -313,6 +316,7 @@ export async function activate(context: vscode.ExtensionContext) {
       loreAssetHistoryProvider,
       loreBranchDiffProvider,
       loreFileAuditController,
+      loreBranchListProvider,
       loreCommitHistoryTreeView,
       loreAssetHistoryTreeView,
       loreBranchDiffTreeView,

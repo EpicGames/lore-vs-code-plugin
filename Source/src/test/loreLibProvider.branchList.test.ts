@@ -76,6 +76,31 @@ describe("parseBranchList", () => {
     expect(branches.find((b) => b.id === "b2")?.name).toBe("remote-only");
   });
 
+  it("records every location a branch is listed at", () => {
+    const events = [
+      branchListEntry({
+        id: "b1",
+        name: "both",
+        location: LoreBranchLocation.REMOTE,
+      }),
+      branchListEntry({ id: "b1", name: "both" }),
+      branchListEntry({ id: "b2", name: "local-only" }),
+      branchListEntry({
+        id: "b3",
+        name: "remote-only",
+        location: LoreBranchLocation.REMOTE,
+      }),
+    ];
+
+    const byName = Object.fromEntries(
+      parseBranchList(events).map((b) => [b.name, b])
+    );
+
+    expect(byName["both"]).toMatchObject({ local: true, remote: true });
+    expect(byName["local-only"]).toMatchObject({ local: true, remote: false });
+    expect(byName["remote-only"]).toMatchObject({ local: false, remote: true });
+  });
+
   it("prefers the local entry regardless of stream order", () => {
     const events = [
       branchListEntry({
@@ -186,7 +211,7 @@ describe("branchList", () => {
 
     const main = branches.find((b) => b.name === "main")!;
     const betaChild = branches.find((b) => b.name === "beta-child")!;
-    expect(branches.some((b) => b.name === "beta")).toBe(false);
+    expect(branches.find((b) => b.name === "beta")?.archived).toBe(true);
     expect(betaChild.ancestorIds[betaChild.ancestorIds.length - 1]).toBe(
       main.id
     );
@@ -227,7 +252,7 @@ describe("branchList", () => {
     expect(feature.ancestorIds).toEqual([main.id]);
   });
 
-  it("archiveBranch drops the branch from the next list fetch", async () => {
+  it("archiveBranch flags the branch as archived in the next list fetch", async () => {
     await createBranch(repo.root, "beta");
     // The current branch cannot be archived; branchCreate switched to beta.
     await provider.switchBranch("main", OFFLINE);
@@ -236,7 +261,10 @@ describe("branchList", () => {
     const branches = await provider.branchList(OFFLINE);
 
     expect(archived).toBe(true);
-    expect(branches.some((b) => b.name === "beta")).toBe(false);
+    const beta = branches.find((b) => b.name === "beta");
+    expect(beta?.archived).toBe(true);
+    expect(beta?.local).toBe(true);
+    expect(branches.find((b) => b.name === "main")?.archived).toBe(false);
   });
 
   it("keeps the cached active-branch tip in step with local commits", async () => {

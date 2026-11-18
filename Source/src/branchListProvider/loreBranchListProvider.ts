@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: MIT
 import {
   CancellationToken,
+  commands,
   Disposable,
   Event,
   EventEmitter,
   LogOutputChannel,
+  Memento,
   ProviderResult,
   TreeDataProvider,
   TreeItem,
@@ -22,9 +24,40 @@ import {
 export type LoreBranchListNode =
   LoreBranchListTreeItem | LoreRepositoryTreeItem;
 
+/** Which branches the Branches view shows. */
+export interface LoreBranchListFilter {
+  local: boolean;
+  remote: boolean;
+  archived: boolean;
+}
+
+/** Local branches only: a repository can have thousands of remote branches. */
+export const DEFAULT_BRANCH_LIST_FILTER: LoreBranchListFilter = {
+  local: true,
+  remote: false,
+  archived: false,
+};
+
+const FILTER_STATE_KEY = "lore-vs-code.branches.filter";
+
+/**
+ * Whether the filter shows a branch. The active branch is always shown. An archived
+ * branch counts as local only under the archived toggle, but still shows as remote
+ * when the remote has it.
+ */
+export const isBranchShown = (
+  branch: LoreBranch,
+  filter: LoreBranchListFilter,
+  activeBranchName: string
+): boolean =>
+  branch.name === activeBranchName ||
+  (branch.remote && filter.remote) ||
+  (branch.local && (branch.archived ? filter.archived : filter.local));
+
 interface RepositoryEntry {
   loreSourceControl: LoreSourceControl;
   node: LoreRepositoryTreeItem;
+  branches: LoreBranch[];
   rootBranches: LoreBranchListTreeItem[];
   allBranches: LoreBranchListTreeItem[];
 }
@@ -42,8 +75,52 @@ export class LoreBranchListProvider
     LoreBranchListNode | void | LoreBranchListNode[]
   >();
   private repositories = new Map<string, RepositoryEntry>();
+  private _filter: LoreBranchListFilter;
 
-  constructor(private logger: LogOutputChannel) {}
+  /** `state` persists the filter; without it the filter resets on reload. */
+  constructor(
+    private logger: LogOutputChannel,
+    private state?: Memento
+  ) {
+    this._filter = {
+      ...DEFAULT_BRANCH_LIST_FILTER,
+      ...state?.get<Partial<LoreBranchListFilter>>(FILTER_STATE_KEY),
+    };
+    this.publishFilterContext();
+  }
+
+  /** Context keys `lore.branchFilter.<key>` pick which checkbox entry the filter menu shows. */
+  private publishFilterContext() {
+    for (const key of Object.keys(
+      this._filter
+    ) as (keyof LoreBranchListFilter)[]) {
+      void commands.executeCommand(
+        "setContext",
+        `lore.branchFilter.${key}`,
+        this._filter[key]
+      );
+    }
+  }
+
+  /** Flip one filter toggle. */
+  toggleFilter(key: keyof LoreBranchListFilter) {
+    this.setFilter({ ...this._filter, [key]: !this._filter[key] });
+  }
+
+  get filter(): LoreBranchListFilter {
+    return { ...this._filter };
+  }
+
+  /** Apply a new filter to every repository and remember it for the workspace. */
+  setFilter(filter: LoreBranchListFilter) {
+    this._filter = { ...filter };
+    void this.state?.update(FILTER_STATE_KEY, this._filter);
+    this.publishFilterContext();
+    for (const entry of this.repositories.values()) {
+      this.rebuild(entry);
+    }
+    this._onDidChange.fire();
+  }
 
   get onDidChangeTreeData(): Event<
     LoreBranchListNode | void | LoreBranchListNode[]
@@ -77,6 +154,7 @@ export class LoreBranchListProvider
       entry = {
         loreSourceControl,
         node: new LoreRepositoryTreeItem(loreSourceControl),
+        branches: [],
         rootBranches: [],
         allBranches: [],
       };
@@ -89,13 +167,28 @@ export class LoreBranchListProvider
     branches: LoreBranch[],
     loreSourceControl: LoreSourceControl
   ) {
+    const entry = this.entryFor(loreSourceControl);
+    entry.branches = branches;
+    this.rebuild(entry);
+    this._onDidChange.fire(); // update root element
+  }
+
+  private rebuild(entry: RepositoryEntry) {
+    const { loreSourceControl } = entry;
+    const activeBranchName = loreSourceControl
+      .getLoreProvider()
+      .status().branch;
+    const shown = entry.branches.filter((branch) =>
+      isBranchShown(branch, this._filter, activeBranchName)
+    );
     // Parentless branches at the root, children under their parent, both sorted
-    // by name. The parent is the nearest ancestor still in the list — a branch is
+    // by name. The parent is the nearest ancestor still shown — a branch is
     // a pointer into the revision tree, so it remains a descendant even when an
-    // intermediate branch has been deleted; it then nests under the grandparent.
+    // intermediate branch has been deleted or filtered out; it then nests under
+    // the grandparent.
     // A branch with no surviving ancestor falls to the root rather than
     // disappearing.
-    const sorted = [...branches].sort((a, b) => a.name.localeCompare(b.name));
+    const sorted = shown.sort((a, b) => a.name.localeCompare(b.name));
     const itemsById = new Map(
       sorted.map((branch) => [
         branch.id,
@@ -117,10 +210,8 @@ export class LoreBranchListProvider
         roots.push(item);
       }
     }
-    const entry = this.entryFor(loreSourceControl);
     entry.rootBranches = roots;
     entry.allBranches = [...itemsById.values()];
-    this._onDidChange.fire(); // update root element
   }
 
   refreshTreeItems() {

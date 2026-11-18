@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Epic Games, Inc.
 // SPDX-License-Identifier: MIT
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { commands } from "vscode";
 import {
+  DEFAULT_BRANCH_LIST_FILTER,
   LoreBranchListNode,
   LoreBranchListProvider,
 } from "../branchListProvider/loreBranchListProvider";
@@ -25,6 +27,8 @@ const branch = (
   creator: "",
   created: new Date(0),
   archived: false,
+  local: true,
+  remote: false,
   ...overrides,
 });
 
@@ -243,5 +247,159 @@ describe("LoreBranchListProvider with several repositories", () => {
     provider.removeSourceControl(original);
 
     expect(nodesOf(provider).map((n) => n.label)).toEqual(["one", "two"]);
+  });
+});
+
+describe("LoreBranchListProvider filter", () => {
+  const names = (provider: LoreBranchListProvider) =>
+    rootsOf(provider).map((item) => item.branch.name);
+
+  const mixedBranches = [
+    branch("l", "local-only"),
+    branch("r", "remote-only", [], { local: false, remote: true }),
+    branch("b", "both", [], { remote: true }),
+    branch("a", "archived", [], { archived: true }),
+  ];
+
+  it("shows only local branches by default", () => {
+    const provider = makeProvider();
+    provider.emitBranchListChanged(mixedBranches, fakeSourceControl("none"));
+
+    expect(provider.filter).toEqual(DEFAULT_BRANCH_LIST_FILTER);
+    expect(names(provider)).toEqual(["both", "local-only"]);
+  });
+
+  it("combines the local, remote and archived toggles", () => {
+    const provider = makeProvider();
+    provider.emitBranchListChanged(mixedBranches, fakeSourceControl("none"));
+
+    provider.setFilter({ local: false, remote: true, archived: false });
+    expect(names(provider)).toEqual(["both", "remote-only"]);
+
+    provider.setFilter({ local: false, remote: false, archived: true });
+    expect(names(provider)).toEqual(["archived"]);
+
+    provider.setFilter({ local: true, remote: true, archived: true });
+    expect(names(provider)).toEqual([
+      "archived",
+      "both",
+      "local-only",
+      "remote-only",
+    ]);
+  });
+
+  it("still shows an archived branch the remote has under the remote toggle", () => {
+    const provider = makeProvider();
+    provider.emitBranchListChanged(
+      [branch("a", "archived-here", [], { archived: true, remote: true })],
+      fakeSourceControl("none")
+    );
+
+    provider.setFilter({ local: true, remote: false, archived: false });
+    expect(names(provider)).toEqual([]);
+    provider.setFilter({ local: false, remote: true, archived: false });
+    expect(names(provider)).toEqual(["archived-here"]);
+  });
+
+  it("always shows the active branch", () => {
+    const provider = makeProvider();
+    provider.emitBranchListChanged(
+      mixedBranches,
+      fakeSourceControl("remote-only")
+    );
+
+    expect(names(provider)).toEqual(["both", "local-only", "remote-only"]);
+  });
+
+  it("nests a branch under its nearest shown ancestor when the parent is filtered out", () => {
+    const provider = makeProvider();
+    provider.emitBranchListChanged(
+      [
+        branch("m", "main"),
+        branch("r", "remote-parent", ["m"], { local: false, remote: true }),
+        branch("c", "child", ["r", "m"]),
+      ],
+      fakeSourceControl("none")
+    );
+
+    expect(names(provider)).toEqual(["main"]);
+    expect(
+      rootsOf(provider)[0]
+        .getChildren()
+        .map((item) => item.branch.name)
+    ).toEqual(["child"]);
+  });
+
+  it("marks archived branches so their actions are hidden", () => {
+    const provider = makeProvider();
+    provider.setFilter({ local: true, remote: false, archived: true });
+    provider.emitBranchListChanged(
+      [branch("a", "archived", [], { archived: true })],
+      fakeSourceControl("none")
+    );
+
+    expect(rootsOf(provider)[0].contextValue).toBe("loreBranchArchived");
+  });
+
+  it("restores and persists the filter through the workspace state", () => {
+    const stored = new Map<string, unknown>([
+      ["lore-vs-code.branches.filter", { remote: true }],
+    ]);
+    const state = {
+      get: (key: string) => stored.get(key),
+      update: async (key: string, value: unknown) => {
+        stored.set(key, value);
+      },
+    };
+    const provider = new LoreBranchListProvider(
+      createNullLogger() as any,
+      state as any
+    );
+
+    expect(provider.filter).toEqual({
+      local: true,
+      remote: true,
+      archived: false,
+    });
+
+    provider.setFilter({ local: false, remote: false, archived: true });
+    expect(stored.get("lore-vs-code.branches.filter")).toEqual({
+      local: false,
+      remote: false,
+      archived: true,
+    });
+  });
+
+  it("toggles one filter and publishes the filter menu checkmarks", () => {
+    const spy = vi.spyOn(commands, "executeCommand");
+    const provider = makeProvider();
+    expect(spy).toHaveBeenCalledWith(
+      "setContext",
+      "lore.branchFilter.local",
+      true
+    );
+    expect(spy).toHaveBeenCalledWith(
+      "setContext",
+      "lore.branchFilter.remote",
+      false
+    );
+
+    provider.toggleFilter("remote");
+    expect(provider.filter).toEqual({
+      local: true,
+      remote: true,
+      archived: false,
+    });
+    expect(spy).toHaveBeenLastCalledWith(
+      "setContext",
+      "lore.branchFilter.archived",
+      false
+    );
+    expect(spy).toHaveBeenCalledWith(
+      "setContext",
+      "lore.branchFilter.remote",
+      true
+    );
+    spy.mockRestore();
   });
 });
