@@ -11,6 +11,7 @@ import {
   LoreBranchDiff,
   LoreChange,
   LoreChangeType,
+  LoreFileAuditOptions,
   LoreFileAuditRange,
   LoreReloggedInError,
   LoreRepositoryState,
@@ -1369,7 +1370,7 @@ export class LoreLibProvider extends LoreProviderBase {
     absolutePath: string,
     revision: string,
     onRange: (range: LoreFileAuditRange) => void,
-    stillWanted?: () => boolean
+    { stillWanted, relogin = true }: LoreFileAuditOptions = {}
   ): Promise<void> {
     this.logger.debug("fileAudit", absolutePath, revision);
     await this.callLoreLibInBackground(
@@ -1389,7 +1390,7 @@ export class LoreLibProvider extends LoreProviderBase {
           onRange(parseFileAuditRange(event.data));
         }
       },
-      { handleLoginErrors: true, stillWanted }
+      { handleLoginErrors: relogin, stillWanted }
     );
     this.logger.debug("fileAudit end", absolutePath);
   }

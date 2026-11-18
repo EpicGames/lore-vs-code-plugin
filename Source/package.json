@@ -742,6 +742,12 @@
           "scope": "machine",
           "description": "%lore-vs-code.config.nativeArgs%",
           "order": 12
+        },
+        "lore-vs-code.blame.currentLine": {
+          "type": "boolean",
+          "default": true,
+          "description": "%lore-vs-code.config.blame.currentLine%",
+          "order": 13
         }
       }
     }

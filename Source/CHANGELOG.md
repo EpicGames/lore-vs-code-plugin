@@ -19,6 +19,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - File Audit: from the Lore menu in the file explorer, or for a file in the Revision History or
   File History view, open a file as it was committed at that revision, with the author, date and message of
   the revision that last changed each block of lines.
+- Current-line blame (`lore-vs-code.blame.currentLine`): the author, date and message of the
+  revision that last changed the cursor's line, shown at the end of the line, with the full
+  details in a hover. Lines changed locally show as not committed. A file with unsaved changes
+  shows nothing until it is saved. Turn it off if auditing is slow in a large repository.
 - Branches view: create, switch to and archive branches, and compare the active branch with
   another branch in the Branch Diff view.
 - Editor: added, modified and deleted lines are marked in the gutter, with an inline quick diff.

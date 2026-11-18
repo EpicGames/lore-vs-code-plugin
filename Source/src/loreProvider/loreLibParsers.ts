@@ -357,6 +357,9 @@ export const mergePersonalBranchDiffWithLoreStatus = (
         loreStatus.revisionMergedParentBranch ??
         personalBranchDescription.branchPoint,
     },
+    syncedRevision: loreStatus.localRevision,
+    syncedUntrackedChanges: loreStatus.untrackedChanges,
+    syncedUnstagedChanges: loreStatus.unstagedChanges,
     untrackedChanges: added,
     unstagedChanges: [...modified, ...deleted],
   };

@@ -3,7 +3,6 @@
 import * as path from "path";
 import * as vscode from "vscode";
 import { LoreSourceControl } from "../sourceControlProvider/loreSourceControl";
-import { LoreFileAuditOutcome } from "../loreProvider/loreProvider";
 import { loreUri, loreUriAuditParam, URI_SCHEME } from "../util/loreUri";
 import {
   errorMessage,
@@ -11,10 +10,17 @@ import {
   toRepoRelativeUriPath,
 } from "../util/util";
 import {
+  auditedLineCount,
   blameBlockAtLine,
   LoreBlameBlock,
   LoreBlameRevision,
 } from "./loreBlame";
+import {
+  blameHoverContent,
+  formatDate,
+  outcomeLabel,
+  shortHash,
+} from "./loreBlameFormat";
 
 /** Width of the annotation column, in characters of the editor font. */
 const ANNOTATION_WIDTH = 48;
@@ -32,42 +38,6 @@ interface AuditState {
   renderTimer?: ReturnType<typeof setTimeout>;
 }
 
-const outcomeLabel = (outcome: LoreFileAuditOutcome): string => {
-  switch (outcome) {
-    case LoreFileAuditOutcome.UNCOMMITTED:
-      return vscode.l10n.t("Not committed");
-    case LoreFileAuditOutcome.BUDGET_EXHAUSTED:
-      return vscode.l10n.t("Older than the audited history");
-    case LoreFileAuditOutcome.OBLITERATED:
-      return vscode.l10n.t("History obliterated");
-    case LoreFileAuditOutcome.BINARY_IN_HISTORY:
-      return vscode.l10n.t("Binary content in history");
-    case LoreFileAuditOutcome.LINK_UNAVAILABLE:
-      return vscode.l10n.t("Linked repository unavailable");
-    case LoreFileAuditOutcome.CONTENT_UNAVAILABLE:
-      return vscode.l10n.t("Content unavailable");
-    default:
-      return vscode.l10n.t("Unresolved");
-  }
-};
-
-const isValidDate = (date?: Date): date is Date =>
-  !!date && !isNaN(date.getTime());
-
-const pad2 = (n: number) => String(n).padStart(2, "0");
-
-/** YYYY-MM-DD in local time; locale formats differ in width and order. */
-export const formatDate = (date?: Date) =>
-  isValidDate(date)
-    ? `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`
-    : "";
-
-/** YYYY-MM-DD HH:MM in local time, 24-hour clock. */
-export const formatDateTime = (date?: Date) =>
-  isValidDate(date)
-    ? `${formatDate(date)} ${pad2(date.getHours())}:${pad2(date.getMinutes())}`
-    : "";
-
 const fit = (text: string, width: number) =>
   text.length > width
     ? text.substring(0, width - 1) + "…"
@@ -77,17 +47,6 @@ const revisionLabel = (revision: LoreBlameRevision) => {
   const author = fit(revision.author ?? "", AUTHOR_WIDTH);
   return `${formatDate(revision.date)} ${author} ${extractFirstRow(revision.message ?? "")}`;
 };
-
-const shortHash = (hash: string) => hash.substring(0, 12);
-
-/** VS Code counts the empty line after a final newline; Lore does not. */
-export const auditedLineCount = (document: {
-  lineCount: number;
-  lineAt(line: number): { text: string };
-}) =>
-  document.lineCount > 1 && document.lineAt(document.lineCount - 1).text === ""
-    ? document.lineCount - 1
-    : document.lineCount;
 
 /**
  * `running` is false once the audit has stopped, after which details that have not
@@ -167,7 +126,8 @@ export class LoreFileAuditController
     if (!provider.initialized()) {
       return;
     }
-    revision ||= provider.status().localRevision.hash;
+    const status = provider.status();
+    revision ||= (status.syncedRevision ?? status.localRevision).hash;
     const relativePath = toRepoRelativeUriPath(
       sourceControl.getRepoRootPath(),
       fileUri.fsPath
@@ -409,7 +369,7 @@ export class LoreFileAuditController
       Number.MAX_SAFE_INTEGER
     );
     return new vscode.Hover(
-      hoverContent(block, state.status),
+      blameHoverContent(block, pendingDetailsText(state.status)),
       document.validateRange(range)
     );
   }
@@ -424,44 +384,4 @@ const pendingDetailsText = (status: AuditStatus) => {
     default:
       return vscode.l10n.t("Loading...");
   }
-};
-
-const hoverContent = (
-  block: LoreBlameBlock,
-  status: AuditStatus
-): vscode.MarkdownString => {
-  const content = new vscode.MarkdownString();
-  const details = block.details;
-  if (!block.revision) {
-    content.appendText(outcomeLabel(block.outcome));
-    return content;
-  }
-  if (details?.revisionNumber !== undefined) {
-    content.appendMarkdown(
-      `**${vscode.l10n.t("Revision {0}", details.revisionNumber)}**  \n`
-    );
-  }
-  content.appendMarkdown(`\`${block.revision}\`\n\n`);
-  if (block.linked) {
-    content.appendText(
-      vscode.l10n.t("From linked repository {0}", block.repository)
-    );
-    return content;
-  }
-  if (!details) {
-    content.appendText(pendingDetailsText(status));
-    return content;
-  }
-
-  const byLine = [details.author, formatDateTime(details.date)]
-    .filter(Boolean)
-    .join(", ");
-  if (byLine) {
-    content.appendText(byLine);
-    content.appendMarkdown("\n\n");
-  }
-  if (details.message) {
-    content.appendText(details.message);
-  }
-  return content;
 };

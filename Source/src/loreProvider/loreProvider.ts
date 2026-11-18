@@ -106,7 +106,28 @@ export interface LoreRepositoryState {
   repositoryId: string;
   branch: string;
   branchCategory: LoreBranchCategory;
+  /**
+   * The revision the changes are listed against. On a personal branch that is the
+   * branch point, not the revision the workspace is synced to: see
+   * {@link LoreRepositoryState.syncedRevision}.
+   */
   localRevision: LoreRevision;
+  /**
+   * Set on a personal branch, whose changes are listed against the branch point: the
+   * revision the workspace is synced to, which holds the branch's own commits.
+   * Otherwise {@link localRevision} is that revision.
+   */
+  syncedRevision?: LoreRevision;
+  /**
+   * Set on a personal branch: the files Lore reports untracked, without the files the
+   * branch added and committed, which {@link untrackedChanges} lists as well.
+   */
+  syncedUntrackedChanges?: LoreChange[];
+  /**
+   * Set on a personal branch: the unstaged changes Lore reports, before
+   * {@link unstagedChanges} recasts them against the branch point.
+   */
+  syncedUnstagedChanges?: LoreChange[];
   remoteRevision?: LoreRevision;
   stagedRevision?: LoreRevision;
   stagedChanges: LoreChange[];
@@ -177,6 +198,15 @@ export interface LoreFileAuditRange {
   outcome: LoreFileAuditOutcome;
   /** Set only for {@link LoreFileAuditOutcome.ATTRIBUTED}. */
   revision?: string;
+}
+
+export interface LoreFileAuditOptions {
+  stillWanted?: () => boolean;
+  /**
+   * False for an audit nobody asked for: a relogin prompt would hold it, and whatever
+   * waits for it, until answered. Defaults to true.
+   */
+  relogin?: boolean;
 }
 
 export interface LoreRevisionDetails {
@@ -310,15 +340,16 @@ export interface LoreProvider extends Disposable {
    * The native walk cannot be cancelled, so a caller that loses interest has to ignore
    * further ranges itself.
    *
-   * A login error starts a relogin. When it succeeds, no range had arrived and
-   * `stillWanted` (asked after the relogin, which can wait on the user) says so, the
-   * walk is retried here; otherwise this rejects with {@link LoreReloggedInError}.
+   * A login error starts a relogin, unless `options.relogin` is false. When it
+   * succeeds, no range had arrived and `options.stillWanted` (asked after the relogin,
+   * which can wait on the user) says so, the walk is retried here; otherwise this
+   * rejects with {@link LoreReloggedInError}.
    */
   fileAudit(
     absolutePath: string,
     revision: string,
     onRange: (range: LoreFileAuditRange) => void,
-    stillWanted?: () => boolean
+    options?: LoreFileAuditOptions
   ): Promise<void>;
 
   /**

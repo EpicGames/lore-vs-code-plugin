@@ -33,7 +33,7 @@
   "lore-vs-code.commands.switch-branch": "Switch to branch",
   "lore-vs-code.commands.create-branch": "Create branch",
   "lore-vs-code.commands.archive-branch": "Archive branch",
-  "lore-vs-code.config.diagnostics.memory": "Record extension-host memory and per-operation resource usage to the Lore output channel. Off by default. Enable when investigating memory growth; the data identifies whether growth originates in this extension.",
+  "lore-vs-code.config.diagnostics.memory": "Record extension-host memory and per-operation resource usage to the Lore output channel. Off by default. Turn it on when investigating memory growth, to see whether the growth comes from this extension.",
   "lore-vs-code.config.diagnostics.memorySampleInterval": "Interval in milliseconds between periodic memory samples when diagnostics are enabled (minimum 5000).",
   "lore-vs-code.commands.diagnostics.dump": "Dump Resource Diagnostics",
   "lore-vs-code.config.maxThreads": "Exact number of threads for the Lore native library, used as-is even above the machine's CPU count (0 = automatic: the CPU count, capped by Max Threads Auto Cap). Takes effect on next window reload.",
@@ -42,7 +42,8 @@
   "lore-vs-code.config.statusDebounceInterval": "Milliseconds of quiet after a file change before the source control view is refreshed (0 = the default of 1000). Higher values run fewer refreshes while editing, at the cost of the view updating later. Takes effect immediately.",
   "lore-vs-code.config.fileDirtyThrottleInterval": "Milliseconds over which file change events are collected before being reported to Lore in one call (0 = the default of 250). Higher values make bulk changes cheaper to track, at the cost of each change reaching the source control view later. Takes effect immediately.",
   "lore-vs-code.config.branchDiffCacheMaxAge": "Milliseconds a personal-branch diff may be reused before it is recomputed (0 = the default of 300000). Only affects personal branches. Takes effect immediately.",
-  "lore-vs-code.config.nativeArgs": "Advanced. Additional arguments passed to every Lore native library call, for example {\"fileSizeLimit\": 67108864, \"storeKeepAlive\": true}. Names must match the library's camelCase spelling exactly; an unrecognised or snake_case name is silently ignored. Overrides the dedicated settings above for the same argument. Takes effect on next window reload.",
+  "lore-vs-code.config.blame.currentLine": "Show who last changed the current line, at the end of the line. Hover over it for the full details. Lore audits the file's whole history when you open it and after each save, which can take a while. Turn it off if this is slow in a large repository.",
+  "lore-vs-code.config.nativeArgs": "Advanced. Additional arguments passed to every Lore native library call, for example {\"fileSizeLimit\": 67108864, \"storeKeepAlive\": true}. Names must match the library's camelCase spelling exactly. An unknown or snake_case name is silently ignored. Overrides the dedicated settings above for the same argument. Takes effect on next window reload.",
   "lore-vs-code.capabilities.untrustedWorkspaces": "Lore reads the repository's configuration and contents with a native library and connects to the server the repository names, so it runs only in trusted workspaces.",
   "lore-vs-code.capabilities.virtualWorkspaces": "Lore works on repositories on the local file system and does not support virtual workspaces."
 }

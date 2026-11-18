@@ -2,16 +2,15 @@
 // SPDX-License-Identifier: MIT
 import { describe, expect, it } from "vitest";
 import {
+  auditedLineCount,
   blameBlockAtLine,
   LoreBlameBlock,
   LoreBlameResolver,
 } from "../blame/loreBlame";
+import { blockLabel } from "../blame/loreFileAuditController";
+import { formatDateTime } from "../blame/loreBlameFormat";
 import {
-  auditedLineCount,
-  blockLabel,
-  formatDateTime,
-} from "../blame/loreFileAuditController";
-import {
+  LoreFileAuditOptions,
   LoreFileAuditOutcome,
   LoreFileAuditRange,
   LoreProvider,
@@ -46,7 +45,7 @@ const fakeProvider = (
     rejectNames = false,
     audit = async (
       onRange: (range: LoreFileAuditRange) => void,
-      _stillWanted?: () => boolean
+      _options?: LoreFileAuditOptions
     ) => ranges.forEach(onRange),
   } = {}
 ) => {
@@ -60,8 +59,8 @@ const fakeProvider = (
       _path: string,
       _revision: string,
       onRange: (range: LoreFileAuditRange) => void,
-      stillWanted?: () => boolean
-    ) => audit(onRange, stillWanted),
+      options?: LoreFileAuditOptions
+    ) => audit(onRange, options),
     revisionDetails: (hash: string) => {
       calls.revisionDetails.push(hash);
       inFlight++;
@@ -365,16 +364,31 @@ describe("LoreBlameResolver", () => {
     const token = { isCancellationRequested: false };
     const answers: boolean[] = [];
     const fake = fakeProvider([], {
-      audit: async (_onRange, stillWanted) => {
-        answers.push(stillWanted!());
+      audit: async (_onRange, options) => {
+        answers.push(options!.stillWanted!());
         token.isCancellationRequested = true;
-        answers.push(stillWanted!());
+        answers.push(options!.stillWanted!());
       },
     });
 
     await newResolver(fake.provider).resolveFileBlame("/f", "rev", { token });
 
     expect(answers).toEqual([true, false]);
+  });
+
+  it("passes on whether the audit may start a relogin", async () => {
+    const asked: (boolean | undefined)[] = [];
+    const fake = fakeProvider([], {
+      audit: async (_onRange, options) => {
+        asked.push(options?.relogin);
+      },
+    });
+    const resolver = newResolver(fake.provider);
+
+    await resolver.resolveFileBlame("/f", "", { relogin: false });
+    await resolver.resolveFileBlame("/f", "rev");
+
+    expect(asked).toEqual([false, undefined]);
   });
 
   it("does not start over after a cancel", async () => {

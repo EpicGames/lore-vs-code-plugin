@@ -23,6 +23,7 @@ import {
 } from "./branchListProvider/loreBranchListProvider";
 import { LoreBranchDiffProvider } from "./branchListProvider/loreBranchDiffProvider";
 import { LoreFileAuditController } from "./blame/loreFileAuditController";
+import { LoreCurrentLineBlameController } from "./blame/loreCurrentLineBlameController";
 import { LoreBranchDiffTreeItem } from "./branchListProvider/loreBranchDiffTreeItem";
 import { setExtensionDisposing } from "./util/extensionGlobalState";
 import {
@@ -61,6 +62,7 @@ let loreBranchListProvider: LoreBranchListProvider;
 let loreBranchListTreeView: vscode.TreeView<LoreBranchListNode>;
 let loreBranchDiffProvider: LoreBranchDiffProvider;
 let loreFileAuditController: LoreFileAuditController;
+let loreCurrentLineBlameController: LoreCurrentLineBlameController;
 let loreBranchDiffTreeView: vscode.TreeView<LoreBranchDiffTreeItem>;
 let resourceDiagnostics: ResourceDiagnostics | undefined;
 const workspaceInitPromises: Promise<void>[] = [];
@@ -272,6 +274,19 @@ export async function activate(context: vscode.ExtensionContext) {
     context.subscriptions.push(loreFileAuditController);
   }
 
+  if (!loreCurrentLineBlameController) {
+    loreCurrentLineBlameController = new LoreCurrentLineBlameController(
+      logger,
+      (uri) => {
+        const workspace = vscode.workspace.getWorkspaceFolder(uri);
+        return workspace
+          ? folderLoreSourceControlMap.get(workspace.uri.toString())
+          : undefined;
+      }
+    );
+    context.subscriptions.push(loreCurrentLineBlameController);
+  }
+
   logger.info("Lore activated.");
 
   const commands = [
@@ -445,6 +460,7 @@ function registerLoreSourceControl(
   // and any uri queried before this map entry existed cached "no decoration"; status
   // changes only re-fire decorations for changed files, never for ignored ones.
   loreFileDecorationProvider?.emitAllFileDecorationsChanged();
+  loreCurrentLineBlameController?.refresh();
 }
 
 /**
@@ -462,6 +478,7 @@ function unregisterLoreSourceControl(folderUri: vscode.Uri): void {
     previousSourceControl.dispose();
 
     folderLoreSourceControlMap.delete(folderUriKey);
+    loreCurrentLineBlameController?.refresh();
   }
 }
 

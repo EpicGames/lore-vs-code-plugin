@@ -287,16 +287,21 @@ describe("login errors in audit calls", () => {
       .mockImplementation(() => sdkCall([], true));
 
     await expect(
-      provider.fileAudit(
-        "/f",
-        "rev",
-        () => {},
-        () => false
-      )
+      provider.fileAudit("/f", "rev", () => {}, { stillWanted: () => false })
     ).rejects.toBeInstanceOf(LoreReloggedInError);
 
     expect(handleLoginError).toHaveBeenCalledTimes(1);
     expect(fileAudit).toHaveBeenCalledTimes(1);
+  });
+
+  it("starts no relogin for an audit asked not to", async () => {
+    vi.spyOn(lore, "fileAudit").mockImplementation(() => sdkCall([], true));
+
+    await expect(
+      provider.fileAudit("/f", "rev", () => {}, { relogin: false })
+    ).rejects.toBeInstanceOf(LoreError);
+
+    expect(handleLoginError).not.toHaveBeenCalled();
   });
 
   it("still retries when only a non-fatal error event came before the login error", async () => {

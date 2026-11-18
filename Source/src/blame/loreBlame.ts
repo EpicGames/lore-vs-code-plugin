@@ -51,6 +51,8 @@ export interface ResolveFileBlameOptions {
   onUpdate?: (blocks: readonly LoreBlameBlock[]) => void;
   /** Stops further updates. The native walk cannot be stopped and runs to its end. */
   token?: LoreBlameCancellation;
+  /** As `LoreFileAuditOptions.relogin`. */
+  relogin?: boolean;
 }
 
 /** One native call per revision; a file touched by hundreds would otherwise start them all at once. */
@@ -99,7 +101,7 @@ export class LoreBlameResolver {
     revision: string,
     options: ResolveFileBlameOptions = {}
   ): Promise<LoreBlameBlock[]> {
-    const { onUpdate, token } = options;
+    const { onUpdate, token, relogin } = options;
     const cancelled = () => !!token?.isCancellationRequested;
     // Lookups of an abandoned attempt still settle; this keeps them out of the next.
     let abandoned = false;
@@ -108,7 +110,8 @@ export class LoreBlameResolver {
         absolutePath,
         revision,
         onUpdate,
-        () => abandoned || cancelled()
+        () => abandoned || cancelled(),
+        relogin
       );
     } catch (e) {
       if (!(e instanceof LoreReloggedInError) || cancelled()) {
@@ -117,7 +120,13 @@ export class LoreBlameResolver {
       abandoned = true;
       this.logger.debug("fileAudit relogged in, starting over");
       onUpdate?.([]);
-      return this.resolveOnce(absolutePath, revision, onUpdate, cancelled);
+      return this.resolveOnce(
+        absolutePath,
+        revision,
+        onUpdate,
+        cancelled,
+        relogin
+      );
     }
   }
 
@@ -125,7 +134,8 @@ export class LoreBlameResolver {
     absolutePath: string,
     revision: string,
     onUpdate: ResolveFileBlameOptions["onUpdate"],
-    stopped: () => boolean
+    stopped: () => boolean,
+    relogin: boolean | undefined
   ): Promise<LoreBlameBlock[]> {
     const repositoryId = this.provider.status().repositoryId;
     const blocks: LoreBlameBlock[] = [];
@@ -152,7 +162,7 @@ export class LoreBlameResolver {
           lookups.fill(block, notify);
         }
       },
-      () => !stopped()
+      { stillWanted: () => !stopped(), relogin }
     );
     await lookups.settled();
     return blocks;
@@ -319,6 +329,15 @@ const insertionIndex = (blocks: readonly LoreBlameBlock[], line: number) => {
   }
   return low;
 };
+
+/** VS Code counts the empty line after a final newline; Lore does not. */
+export const auditedLineCount = (document: {
+  lineCount: number;
+  lineAt(line: number): { text: string };
+}) =>
+  document.lineCount > 1 && document.lineAt(document.lineCount - 1).text === ""
+    ? document.lineCount - 1
+    : document.lineCount;
 
 /** `blocks` in line order, as `resolveFileBlame` keeps them; `line` is 1-based. */
 export const blameBlockAtLine = (
