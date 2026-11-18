@@ -6,6 +6,8 @@ import { commands } from "vscode";
 import {
   enableFeatureFlags,
   extractFirstRow,
+  isInMetadataDirectory,
+  trustedChanges,
   removePrefix,
   substringAfterLastOccurence,
   toRepoRelativeUriPath,
@@ -68,5 +70,69 @@ describe("enableFeatureFlags", () => {
     expect(spy).toHaveBeenCalledWith("setContext", "lore.A", true);
     expect(spy).toHaveBeenCalledWith("setContext", "lore.B", true);
     spy.mockRestore();
+  });
+});
+
+describe("trustedChanges", () => {
+  const add = (p: string, fromPath?: string) =>
+    fromPath ? { path: p, fromPath } : { path: p };
+
+  it("keeps changes that stay inside the repository", () => {
+    const changes = [
+      add("a.verse"),
+      add("dir/sub/a.verse"),
+      add("..config"),
+      add(".lorex/a.verse"),
+      add("dir/.lore/a.verse"),
+      add("dir/../a.verse"),
+      add("b.verse", "a.verse"),
+    ];
+    expect(trustedChanges("/repo", changes)).toEqual(changes);
+  });
+
+  it("drops changes whose path or origin leaves the repository", () => {
+    expect(
+      trustedChanges("/repo", [
+        add("ok.verse"),
+        add("../outside"),
+        add("dir/../../outside"),
+        add(""),
+        add("moved.verse", "../victim"),
+      ])
+    ).toEqual([add("ok.verse")]);
+  });
+
+  it("drops changes that reach into the metadata directory", () => {
+    expect(
+      trustedChanges("/repo", [
+        add("ok.verse"),
+        add(".lore"),
+        add(".lore/db"),
+        add(".LORE/db"),
+        add("dir/../.lore/db"),
+        add("moved.verse", ".lore/db"),
+      ])
+    ).toEqual([add("ok.verse")]);
+  });
+});
+
+describe("isInMetadataDirectory", () => {
+  it("matches either metadata directory, ignoring case and trailing dots and spaces", () => {
+    for (const p of [
+      ".lore",
+      ".lore/db",
+      ".urc/db",
+      ".LORE/db",
+      ".lore./db",
+      ".lore /db",
+      ".urc\\db",
+    ]) {
+      expect(isInMetadataDirectory(p), p).toBe(true);
+    }
+  });
+  it("leaves other paths alone", () => {
+    for (const p of ["a.verse", ".lorex/db", "dir/.lore/db", "lore/db", ".."]) {
+      expect(isInMetadataDirectory(p), p).toBe(false);
+    }
   });
 });

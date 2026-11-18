@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Epic Games, Inc.
 // SPDX-License-Identifier: MIT
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Uri } from "vscode";
+import { Uri, window } from "vscode";
 import { LoreFileDecorationProvider } from "../fileDecorationProvider/loreFileDecorationProvider";
 import { LoreLibProvider } from "../loreProvider/loreLibProvider";
 import {
@@ -58,6 +58,7 @@ describe("LoreSourceControl move and copy resources", () => {
   });
 
   afterEach(async () => {
+    vi.restoreAllMocks();
     sourceControl.dispose();
     // Wait for lore calls the constructor fired without awaiting (branchList,
     // status refresh) to finish before the repo is deleted; otherwise the lib
@@ -102,6 +103,24 @@ describe("LoreSourceControl move and copy resources", () => {
 
     expect(resource.tooltip).toBe("Moved from a.verse");
     expect(resource.resourceDecoration.tooltip).toBe("Moved from a.verse");
+  });
+
+  // A move revert also writes the origin, so the confirmation has to name it, next to
+  // the destination so that a truncated list does not cut it off.
+  it("lists the origin of a move among the revert targets", async () => {
+    await moveFile(repo, "a.verse", "b.verse", { staged: false });
+    await refresh(provider);
+
+    expect(
+      sourceControl.revertTargets([
+        repo.filePath("b.verse"),
+        repo.filePath("other.verse"),
+      ])
+    ).toEqual([
+      repo.filePath("b.verse"),
+      repo.filePath("a.verse"),
+      repo.filePath("other.verse"),
+    ]);
   });
 
   it("diffs a copy against the file it was copied from", () => {
@@ -210,11 +229,12 @@ describe("LoreSourceControl move and copy resources", () => {
     expect(untracked.resourceStates).toHaveLength(0);
   });
 
-  it("reverts a copy as a tracked file", async () => {
+  // The provider checks the whole selection up front only if it gets it in one call;
+  // split into tracked and untracked calls, one could be reverted before the other is
+  // refused.
+  it("reverts tracked and untracked files in one call", async () => {
     const revert = vi.spyOn(provider, "revert").mockResolvedValue(true);
-    const revertUntracked = vi
-      .spyOn(provider, "revertUntracked")
-      .mockResolvedValue(true);
+    const revertUntracked = vi.spyOn(provider, "revertUntracked");
     groups().workingTree.resourceStates = [
       resourceFor({
         type: LoreChangeType.COPY,
@@ -222,25 +242,37 @@ describe("LoreSourceControl move and copy resources", () => {
         fromPath: "a.verse",
       }),
     ];
-
-    await sourceControl.revertPath([repo.filePath("c.verse")]);
-
-    expect(revert).toHaveBeenCalledWith([repo.filePath("c.verse")]);
-    expect(revertUntracked).not.toHaveBeenCalled();
-  });
-
-  it("still reverts a plain add as untracked", async () => {
-    const revert = vi.spyOn(provider, "revert").mockResolvedValue(true);
-    const revertUntracked = vi
-      .spyOn(provider, "revertUntracked")
-      .mockResolvedValue(true);
     groups().untracked.resourceStates = [
       resourceFor({ type: LoreChangeType.ADD, path: "n.verse" }),
     ];
 
-    await sourceControl.revertPath([repo.filePath("n.verse")]);
+    await sourceControl.revertPath([
+      repo.filePath("c.verse"),
+      repo.filePath("n.verse"),
+    ]);
 
-    expect(revertUntracked).toHaveBeenCalledWith([repo.filePath("n.verse")]);
-    expect(revert).not.toHaveBeenCalled();
+    expect(revert).toHaveBeenCalledTimes(1);
+    expect(revert).toHaveBeenCalledWith([
+      repo.filePath("c.verse"),
+      repo.filePath("n.verse"),
+    ]);
+    expect(revertUntracked).not.toHaveBeenCalled();
+  });
+
+  // A refused revert used to be only logged, so the user saw nothing happen.
+  it("tells the user when a revert is refused", async () => {
+    vi.spyOn(provider, "revert").mockRejectedValue(
+      new Error("Refusing to modify x: it is outside the repository")
+    );
+    const showError = vi.spyOn(window, "showErrorMessage");
+    groups().workingTree.resourceStates = [
+      resourceFor({ type: LoreChangeType.MODIFY, path: "a.verse" }),
+    ];
+
+    await sourceControl.revertPath([repo.filePath("a.verse")]);
+
+    expect(showError).toHaveBeenCalledWith(
+      expect.stringContaining("outside the repository")
+    );
   });
 });

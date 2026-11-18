@@ -67,3 +67,42 @@ export const isInsideRepository = (
     !relative.startsWith(`..${paths.sep}`)
   );
 };
+
+const METADATA_DIR_NAMES = [".lore", ".urc"];
+
+/**
+ * Whether a path relative to the repository root is in a Lore metadata directory. Both
+ * names are protected whichever one the repository uses: writing `.lore` into a `.urc`
+ * repository would make it the metadata directory on the next start. The comparison
+ * ignores case and trailing dots and spaces, which macOS and Windows file systems ignore
+ * too.
+ */
+export const isInMetadataDirectory = (relativePath: string): boolean => {
+  const [topLevel] = relativePath.split(/[\\/]/);
+  return METADATA_DIR_NAMES.includes(
+    topLevel.replace(/[. ]+$/, "").toLowerCase()
+  );
+};
+
+/**
+ * Drop the changes whose path or origin would resolve outside the repository, or into
+ * its metadata directory. The paths partly come from revisions a server sent, so they
+ * are untrusted: one with `..` segments would otherwise reach the UI, and a revert of it
+ * would delete or overwrite a file outside the repository, or Lore's own database.
+ */
+export const trustedChanges = <T extends { path: string; fromPath?: string }>(
+  repoRootPath: string,
+  changes: T[]
+): T[] => {
+  const isTrusted = (relativePath: string) => {
+    const absolutePath = path.join(repoRootPath, relativePath);
+    return (
+      isInsideRepository(repoRootPath, absolutePath) &&
+      !isInMetadataDirectory(path.relative(repoRootPath, absolutePath))
+    );
+  };
+  return changes.filter(
+    (change) =>
+      isTrusted(change.path) && (!change.fromPath || isTrusted(change.fromPath))
+  );
+};

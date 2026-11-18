@@ -20,7 +20,13 @@ import {
   LoreRevisionDetails,
   LoreRevisionObject,
 } from "./loreProvider";
-import { enableFeatureFlags, errorMessage } from "../util/util";
+import {
+  trustedChanges,
+  enableFeatureFlags,
+  errorMessage,
+  isInMetadataDirectory,
+  isInsideRepository,
+} from "../util/util";
 import { MAX_LOGIN_FAILURE_COUNT, LoreProviderBase } from "./loreProviderBase";
 import {
   combineHistory,
@@ -51,7 +57,12 @@ import {
 } from "../util/loreLibConfig";
 import { resolveLoreDirName } from "../util/loreDir";
 import { rmdirSync, unlink } from "../util/fsPromise";
-import { lstatSync } from "fs";
+import {
+  lstatSync,
+  realpathSync,
+  rmdirSync as rmdirLinkSync,
+  unlinkSync,
+} from "fs";
 import { toRepoRelativeUriPath } from "../util/util";
 import { lore, LoreError } from "@lore-vcs/sdk";
 import { LoreEventTag, LoreLogLevel } from "@lore-vcs/sdk/types/enums";
@@ -425,7 +436,12 @@ export class LoreLibProvider extends LoreProviderBase {
       ],
       options
     );
-    const result = parsePersonalBranchDiff(branchDiffRes.eventsByType);
+    const parsed = parsePersonalBranchDiff(branchDiffRes.eventsByType);
+    const result = {
+      added: this.trustedChanges(parsed.added),
+      modified: this.trustedChanges(parsed.modified),
+      deleted: this.trustedChanges(parsed.deleted),
+    };
     this.logger.debug(
       "Diff results added, modified, deleted",
       result.added.length,
@@ -535,7 +551,13 @@ export class LoreLibProvider extends LoreProviderBase {
       }
 
       const prevState = this.latestState;
-      const newState = parseLoreStatus(statusRes.eventsByType);
+      const parsedState = parseLoreStatus(statusRes.eventsByType);
+      const newState = {
+        ...parsedState,
+        stagedChanges: this.trustedChanges(parsedState.stagedChanges),
+        unstagedChanges: this.trustedChanges(parsedState.unstagedChanges),
+        untrackedChanges: this.trustedChanges(parsedState.untrackedChanges),
+      };
 
       if (newState.branch !== this.currentBranch?.name) {
         const branchDescribeRes = await this.callLoreLib(
@@ -782,17 +804,91 @@ export class LoreLibProvider extends LoreProviderBase {
     return true;
   }
 
+  private trustedChanges<T extends LoreChange>(changes: T[]): T[] {
+    return trustedChanges(this.repoRootPath, changes);
+  }
+
+  /**
+   * Throw unless `filePath` is inside the repository, and outside its metadata directory,
+   * once it is resolved the way the file system will resolve it.
+   *
+   * An existing path is resolved in full: the native realpath expands Windows 8.3 short
+   * names, so `LORE~1` cannot pass for an ordinary directory. A symlink is resolved only
+   * up to its parent, so that it is acted on as a link rather than followed. A path that
+   * does not exist yet (a file about to be restored) is checked through its nearest
+   * existing ancestor; `lstat` finds a dangling symlink there too, which then fails to
+   * resolve rather than being walked past.
+   *
+   * On Windows a `:` can only name an alternate data stream, such as
+   * `.lore::$INDEX_ALLOCATION` for the directory itself, which no realpath expands.
+   */
+  private assertWorkingTreePath(rawPath: string): string {
+    // Lore reports a directory with a trailing "/", and a trailing separator makes
+    // `lstat` follow a symlink; without it, a symlinked directory is acted on as a link.
+    const filePath = rawPath.replace(/(?<=[^\\/])[\\/]+$/, "");
+    const refuse = (reason: string) => {
+      throw new Error(`Refusing to modify ${filePath}: ${reason}`);
+    };
+    if (!isInsideRepository(this.repoRootPath, filePath)) {
+      refuse("it is outside the repository");
+    }
+    if (
+      process.platform === "win32" &&
+      path.relative(this.repoRootPath, filePath).includes(":")
+    ) {
+      refuse("it names an alternate data stream");
+    }
+    const own = lstatSync(filePath, { throwIfNoEntry: false });
+    let ancestor = filePath;
+    const rest: string[] = [];
+    if (!own || own.isSymbolicLink()) {
+      ancestor = path.dirname(filePath);
+      rest.push(path.basename(filePath));
+      while (
+        !lstatSync(ancestor, { throwIfNoEntry: false }) &&
+        path.dirname(ancestor) !== ancestor
+      ) {
+        rest.unshift(path.basename(ancestor));
+        ancestor = path.dirname(ancestor);
+      }
+    }
+    const resolved = path.join(realpathSync.native(ancestor), ...rest);
+    const resolvedRoot = realpathSync.native(this.repoRootPath);
+    if (!isInsideRepository(resolvedRoot, resolved)) {
+      refuse(`it resolves to ${resolved}, outside the repository`);
+    }
+    if (isInMetadataDirectory(path.relative(resolvedRoot, resolved))) {
+      refuse(`it resolves to ${resolved}, in the Lore metadata directory`);
+    }
+    return filePath;
+  }
+
   /** Remove a path from the working tree, directory or file. */
   private async deleteWorkingTreePath(filePath: string) {
-    if (lstatSync(filePath).isDirectory()) {
-      rmdirSync(filePath);
-    } else {
-      await unlink(filePath);
+    const target = this.assertWorkingTreePath(filePath);
+    // Already gone when its directory was reverted first.
+    const stats = lstatSync(target, { throwIfNoEntry: false });
+    if (stats?.isDirectory()) {
+      rmdirSync(target);
+    } else if (stats) {
+      await unlink(target);
     }
   }
 
   /** Overwrite a path in the working tree with its content at `revision`. */
   private async restoreFileFromRevision(filePath: string, revision: string) {
+    const target = this.assertWorkingTreePath(filePath);
+    // assertWorkingTreePath checks a symlink only up to its parent, and a write would
+    // follow it to wherever it points, so the link itself is removed and the restore
+    // recreates the path. On Windows a link to a directory cannot be unlinked, only
+    // removed with rmdir, which leaves its target alone.
+    if (lstatSync(target, { throwIfNoEntry: false })?.isSymbolicLink()) {
+      try {
+        unlinkSync(target);
+      } catch {
+        rmdirLinkSync(target);
+      }
+    }
     await this.callLoreLib(
       "fileWrite",
       () =>
@@ -875,6 +971,13 @@ export class LoreLibProvider extends LoreProviderBase {
 
   async revert(paths: string[], options?: ExecLoreOptions): Promise<boolean> {
     this.logger.debug("revert", paths);
+    for (const filePath of paths) {
+      if (!isInsideRepository(this.repoRootPath, filePath)) {
+        throw new Error(
+          `Refusing to revert a path outside the repository: ${filePath}`
+        );
+      }
+    }
     if (this.currentBranch?.category === "personal") {
       // Revert process in personal branch:
       // - if the reverted file is staged, unstage it
@@ -883,6 +986,11 @@ export class LoreLibProvider extends LoreProviderBase {
       // - if file was modified or deleted, overwrite it with the revision from the branching point or latest merge point from parent branch
       // - stage and commit the file
       // - stage again the initially staged changes, if any
+      // Every path, move origins included, is checked before anything is touched: a
+      // refusal partway through would leave the earlier files reverted but uncommitted.
+      for (const filePath of this.withMoveOrigins(paths)) {
+        this.assertWorkingTreePath(filePath);
+      }
       await this.unstage(paths);
       await this.refreshStatus();
       const initialStatus = this.status();
@@ -1214,7 +1322,11 @@ export class LoreLibProvider extends LoreProviderBase {
       ],
       options
     );
-    const result = parseBranchDiff(diffRes.eventsByType);
+    const parsed = parseBranchDiff(diffRes.eventsByType);
+    const result = {
+      ...parsed,
+      changes: this.trustedChanges(parsed.changes),
+    };
     this.logger.debug(
       "branchDiff end",
       result.changes.length,

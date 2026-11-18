@@ -619,34 +619,13 @@ export class LoreSourceControl implements vscode.Disposable {
   }
 
   async revertPath(paths: string[]): Promise<void> {
-    const allResourceStates = [
-      ...this.changedResources.resourceStates,
-      ...this.stagedResources.resourceStates,
-      ...this.untrackedResources.resourceStates,
-    ] as LoreResourceState[];
-
-    const untrackedPaths = paths.filter((path) =>
-      allResourceStates.some(
-        (resource) =>
-          resource.resourceUri.fsPath == path &&
-          resource.changeType === LoreChangeType.ADD
-      )
-    );
-    const trackedPaths = paths.filter((path) => !untrackedPaths.includes(path));
-
-    if (trackedPaths.length > 0) {
-      try {
-        await this.loreProvider.revert(trackedPaths);
-      } catch (e) {
-        this.logger.error("Failed to revert tracked files", e);
-      }
-    }
-    if (untrackedPaths.length > 0) {
-      try {
-        await this.loreProvider.revertUntracked(untrackedPaths);
-      } catch (e) {
-        this.logger.error("Failed to revert untracked files", e);
-      }
+    // One call, so that the provider checks the whole selection before it touches any
+    // of it. LoreLibProvider reverts untracked paths the same way as tracked ones.
+    try {
+      await this.loreProvider.revert(paths);
+    } catch (e) {
+      this.logger.error("Failed to revert files", e);
+      vscode.window.showErrorMessage("Failed to revert: " + errorMessage(e));
     }
 
     try {
@@ -659,22 +638,38 @@ export class LoreSourceControl implements vscode.Disposable {
     }
   }
 
-  async revertAllChanges(): Promise<void> {
-    const paths = [
-      ...this.changedResources.resourceStates.map(
-        (resource) => resource.resourceUri.fsPath
-      ),
-      ...this.stagedResources.resourceStates.map(
-        (resource) => resource.resourceUri.fsPath
-      ),
-      ...this.untrackedResources.resourceStates.map(
-        (resource) => resource.resourceUri.fsPath
-      ),
-    ];
-    if (paths.length === 0) {
-      return;
+  /**
+   * Every path a revert of `paths` writes to. Reverting a move also restores or resets
+   * its origin, so the origin is listed alongside the destination.
+   */
+  revertTargets(paths: string[]): string[] {
+    const resourceByPath = new Map(
+      (
+        [
+          ...this.changedResources.resourceStates,
+          ...this.stagedResources.resourceStates,
+          ...this.untrackedResources.resourceStates,
+        ] as LoreResourceState[]
+      ).map((resource) => [resource.resourceUri.fsPath, resource])
+    );
+    // Each origin follows its destination, so a truncated list still shows the pair.
+    const targets = new Set<string>();
+    for (const filePath of paths) {
+      targets.add(filePath);
+      const resource = resourceByPath.get(filePath);
+      if (resource?.changeType === LoreChangeType.MOVE && resource.fromPath) {
+        targets.add(path.join(this.repoRootPath, resource.fromPath));
+      }
     }
-    await this.revertPath(paths);
+    return [...targets];
+  }
+
+  getAllChangedPaths(): string[] {
+    return [
+      ...this.changedResources.resourceStates,
+      ...this.stagedResources.resourceStates,
+      ...this.untrackedResources.resourceStates,
+    ].map((resource) => resource.resourceUri.fsPath);
   }
 
   getRevisionFile(localPath: string, revision?: string): Promise<string> {

@@ -21,6 +21,7 @@ import { LoreBranchDiffProvider } from "../branchListProvider/loreBranchDiffProv
 import { LoreBranchDiffTreeItem } from "../branchListProvider/loreBranchDiffTreeItem";
 import { getResourceDiagnostics } from "../util/resourceDiagnostics";
 import { overlay } from "../overlay/overlay";
+import { isInsideRepository } from "../util/util";
 import { LoreFileAuditController } from "../blame/loreFileAuditController";
 import {
   ExtraCommandContext,
@@ -124,6 +125,39 @@ const commitFn = async (sourceControlPane: vscode.SourceControl) => {
   }
 };
 
+const MAX_CONFIRM_PATHS = 10;
+
+/**
+ * Ask before reverting, listing the paths that will actually be touched. A path outside
+ * the repository is shown in full rather than relative to the root, so it cannot pass
+ * for a file in the repository.
+ */
+const confirmRevert = async (
+  message: string,
+  repoRootPath: string,
+  paths: string[]
+): Promise<boolean> => {
+  const shown = paths
+    .slice(0, MAX_CONFIRM_PATHS)
+    .map((filePath) =>
+      isInsideRepository(repoRootPath, filePath)
+        ? path.relative(repoRootPath, filePath)
+        : filePath
+    );
+  if (paths.length > MAX_CONFIRM_PATHS) {
+    shown.push(
+      vscode.l10n.t("…and {0} more", paths.length - MAX_CONFIRM_PATHS)
+    );
+  }
+  const revertButton = vscode.l10n.t("Revert");
+  const selection = await vscode.window.showInformationMessage(
+    message,
+    { modal: true, detail: shown.join("\n") },
+    revertButton
+  );
+  return selection === revertButton;
+};
+
 const revertFn = async (
   ...resourceStates: (vscode.SourceControlResourceState & {
     repositoryId: string;
@@ -136,16 +170,17 @@ const revertFn = async (
       deps.repositoryIdLoreSourceControlMap.get(repositoryId);
     const resources = repositoryIdResourceMap.get(repositoryId);
     if (sourceControl && resources) {
-      const revertButton = vscode.l10n.t("Revert");
-      const selection = await vscode.window.showInformationMessage(
-        vscode.l10n.t("Are you sure you want to revert the selected changes?"),
-        { modal: true },
-        revertButton
-      );
-      if (selection === revertButton) {
-        await sourceControl.revertPath(
-          resources.map((resource) => resource.resourceUri.fsPath)
-        );
+      const paths = resources.map((resource) => resource.resourceUri.fsPath);
+      if (
+        await confirmRevert(
+          vscode.l10n.t(
+            "Are you sure you want to revert the selected changes?"
+          ),
+          sourceControl.getRepoRootPath(),
+          sourceControl.revertTargets(paths)
+        )
+      ) {
+        await sourceControl.revertPath(paths);
       }
     }
   }
@@ -329,14 +364,16 @@ const loreVSCodeCommands: LoreVSCodeCommand[] = [
     fn: async (sourceControlPane: vscode.SourceControl) => {
       const sourceControl = await deps.pickSourceControl(sourceControlPane);
       if (sourceControl) {
-        const revertButton = vscode.l10n.t("Revert");
-        const selection = await vscode.window.showInformationMessage(
-          vscode.l10n.t("Are you sure you want to revert all local changes?"),
-          { modal: true },
-          revertButton
-        );
-        if (selection === revertButton) {
-          await sourceControl.revertAllChanges();
+        const paths = sourceControl.getAllChangedPaths();
+        if (
+          paths.length > 0 &&
+          (await confirmRevert(
+            vscode.l10n.t("Are you sure you want to revert all local changes?"),
+            sourceControl.getRepoRootPath(),
+            sourceControl.revertTargets(paths)
+          ))
+        ) {
+          await sourceControl.revertPath(paths);
         }
       }
     },

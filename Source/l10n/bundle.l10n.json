@@ -38,6 +38,7 @@
 	"File: {0}\nChange type: {1}\nName: {2}\nDate: {3}\nSize: {4}\nClass: {5}\n": "File: {0}\nChange type: {1}\nName: {2}\nDate: {3}\nSize: {4}\nClass: {5}\n",
 	"Are you sure you want to revert all local changes?": "Are you sure you want to revert all local changes?",
 	"Are you sure you want to revert the selected changes?": "Are you sure you want to revert the selected changes?",
+	"…and {0} more": "…and {0} more",
 	"Revert": "Revert",
 	"Not committed": "Not committed",
 	"Older than the audited history": "Older than the audited history",

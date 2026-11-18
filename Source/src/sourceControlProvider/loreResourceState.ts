@@ -98,6 +98,10 @@ export class LoreResourceState implements SourceControlResourceState {
     return this._changeType;
   }
 
+  get fromPath(): string | undefined {
+    return this._fromPath;
+  }
+
   get letter(): string {
     return letters[this._changeType];
   }

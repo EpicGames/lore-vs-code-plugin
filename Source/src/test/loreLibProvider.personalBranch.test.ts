@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Epic Games, Inc.
 // SPDX-License-Identifier: MIT
 import * as fs from "fs";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import * as os from "os";
+import * as path from "path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { lore } from "@lore-vcs/sdk";
 import { LoreLibProvider } from "../loreProvider/loreLibProvider";
 import {
@@ -360,6 +362,328 @@ describe("personal branch status", () => {
       expect(fs.readFileSync(repo.filePath("a.verse"), "utf8")).toBe(
         "edited since the copy\n"
       );
+    });
+  });
+
+  /**
+   * The merged state carries paths from revisions a server sent. A path that escapes the
+   * repository, directly or through a symlinked directory, must not be deleted or
+   * overwritten by a revert.
+   */
+  // Lore reports a new directory as a node of its own besides the files in it, and it
+  // comes first, so by the time the files are reverted the directory took them along.
+  it("removes a new directory when all of its changes are reverted", async () => {
+    await commitFiles(provider, repo, { "a.verse": "one\n" }, "baseline");
+    await createPersonalBranch();
+    await commitFiles(
+      provider,
+      repo,
+      { "n/new.verse": "new\n", "n/m/deep.verse": "deep\n" },
+      "add n"
+    );
+    await refresh(provider);
+    const status = provider.status();
+    expect(status.untrackedChanges.map((c) => c.path)).toEqual(
+      expect.arrayContaining(["n/", "n/m/"])
+    );
+
+    await provider.revert(
+      status.untrackedChanges.map((c) => path.join(repo.root, c.path))
+    );
+
+    expect(fs.existsSync(repo.filePath("n"))).toBe(false);
+  });
+
+  describe("reverting paths outside the repository", () => {
+    let outside: string;
+
+    beforeEach(() => {
+      outside = fs.mkdtempSync(path.join(os.tmpdir(), "lore-outside-"));
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+      fs.rmSync(outside, { recursive: true, force: true });
+    });
+
+    const revertWith = (filePath: string, untrackedChanges: LoreChange[]) =>
+      provider.stageFileRevertInPersonalBranch(
+        filePath,
+        { ...provider.status(), untrackedChanges },
+        provider.status().localRevision.hash
+      );
+
+    it("refuses to delete an added path with parent segments", async () => {
+      await commitFiles(provider, repo, { "a.verse": "one\n" }, "baseline");
+      await createPersonalBranch();
+      await refresh(provider);
+      const victim = path.join(outside, "victim");
+      fs.writeFileSync(victim, "keep\n");
+      const relative = path
+        .relative(repo.root, victim)
+        .split(path.sep)
+        .join("/");
+
+      await expect(
+        revertWith(path.join(repo.root, relative), [
+          { type: LoreChangeType.ADD, path: relative },
+        ])
+      ).rejects.toThrow(/outside the repository/);
+      expect(fs.readFileSync(victim, "utf8")).toBe("keep\n");
+    });
+
+    it("refuses to overwrite a move origin outside the repository", async () => {
+      await commitFiles(provider, repo, { "a.verse": "one\n" }, "baseline");
+      await createPersonalBranch();
+      await refresh(provider);
+      const victim = path.join(outside, "victim");
+      fs.writeFileSync(victim, "keep\n");
+      const relative = path
+        .relative(repo.root, victim)
+        .split(path.sep)
+        .join("/");
+
+      await expect(
+        revertWith(repo.filePath("a.verse"), [
+          { type: LoreChangeType.MOVE, path: "a.verse", fromPath: relative },
+        ])
+      ).rejects.toThrow(/outside the repository/);
+      expect(fs.readFileSync(victim, "utf8")).toBe("keep\n");
+    });
+
+    it("refuses to delete through a symlinked directory", async () => {
+      await commitFiles(provider, repo, { "a.verse": "one\n" }, "baseline");
+      await createPersonalBranch();
+      await refresh(provider);
+      const victim = path.join(outside, "victim");
+      fs.writeFileSync(victim, "keep\n");
+      // A junction, unlike a directory symlink, needs no privileges on Windows.
+      fs.symlinkSync(outside, repo.filePath("link"), "junction");
+
+      await expect(
+        revertWith(repo.filePath("link/victim"), [
+          { type: LoreChangeType.ADD, path: "link/victim" },
+        ])
+      ).rejects.toThrow(/outside the repository/);
+      expect(fs.readFileSync(victim, "utf8")).toBe("keep\n");
+    });
+
+    // A file symlink needs Developer Mode or admin rights on Windows.
+    it.skipIf(process.platform === "win32")(
+      "replaces a symlinked file instead of writing through it",
+      async () => {
+        await commitFiles(provider, repo, { "a.verse": "one\n" }, "baseline");
+        await createPersonalBranch();
+        await refresh(provider);
+        const victim = path.join(outside, "victim");
+        fs.writeFileSync(victim, "keep\n");
+        fs.rmSync(repo.filePath("a.verse"));
+        fs.symlinkSync(victim, repo.filePath("a.verse"), "file");
+
+        await provider.stageFileRevertInPersonalBranch(
+          repo.filePath("a.verse"),
+          {
+            ...provider.status(),
+            untrackedChanges: [],
+            unstagedChanges: [{ type: LoreChangeType.MODIFY, path: "a.verse" }],
+          },
+          provider.status().localRevision.hash
+        );
+
+        expect(fs.readFileSync(victim, "utf8")).toBe("keep\n");
+        expect(fs.lstatSync(repo.filePath("a.verse")).isSymbolicLink()).toBe(
+          false
+        );
+        expect(fs.readFileSync(repo.filePath("a.verse"), "utf8")).toBe("one\n");
+      }
+    );
+
+    it("refuses to delete through a symlink into the metadata directory", async () => {
+      await commitFiles(provider, repo, { "a.verse": "one\n" }, "baseline");
+      await createPersonalBranch();
+      await refresh(provider);
+      const metadataDir = fs
+        .readdirSync(repo.root)
+        .find((name) => name === ".lore" || name === ".urc")!;
+      const victim = path.join(repo.root, metadataDir, "victim");
+      fs.writeFileSync(victim, "keep\n");
+      fs.symlinkSync(
+        path.join(repo.root, metadataDir),
+        repo.filePath("link"),
+        "junction"
+      );
+
+      await expect(
+        revertWith(repo.filePath("link/victim"), [
+          { type: LoreChangeType.ADD, path: "link/victim" },
+        ])
+      ).rejects.toThrow(/metadata directory/);
+      expect(fs.readFileSync(victim, "utf8")).toBe("keep\n");
+    });
+
+    // Windows short names cannot be created here, so the native realpath is stubbed to
+    // expand `alias` the way Windows expands `LORE~1` to `.lore`.
+    it("refuses to delete a short name for the metadata directory", async () => {
+      await commitFiles(provider, repo, { "a.verse": "one\n" }, "baseline");
+      await createPersonalBranch();
+      await refresh(provider);
+      const metadataDir = fs.realpathSync.native(
+        path.join(
+          repo.root,
+          fs
+            .readdirSync(repo.root)
+            .find((name) => name === ".lore" || name === ".urc")!
+        )
+      );
+      fs.mkdirSync(repo.filePath("alias"));
+      const realpathNative = fs.realpathSync.native;
+      vi.spyOn(fs.realpathSync, "native").mockImplementation(((
+        p: fs.PathLike
+      ) =>
+        path.basename(p.toString()) === "alias"
+          ? metadataDir
+          : realpathNative(p)) as typeof fs.realpathSync.native);
+
+      await expect(
+        revertWith(repo.filePath("alias"), [
+          { type: LoreChangeType.ADD, path: "alias" },
+        ])
+      ).rejects.toThrow(/metadata directory/);
+      expect(fs.existsSync(repo.filePath("alias"))).toBe(true);
+    });
+
+    it("refuses to touch an alternate data stream on Windows", async () => {
+      await commitFiles(provider, repo, { "a.verse": "one\n" }, "baseline");
+      await createPersonalBranch();
+      await refresh(provider);
+      const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+      Object.defineProperty(process, "platform", { value: "win32" });
+      try {
+        await expect(
+          revertWith(repo.filePath(".lore::$INDEX_ALLOCATION"), [
+            { type: LoreChangeType.ADD, path: ".lore::$INDEX_ALLOCATION" },
+          ])
+        ).rejects.toThrow(/alternate data stream/);
+      } finally {
+        Object.defineProperty(process, "platform", platform);
+      }
+    });
+
+    it("still deletes through a symlink that stays inside the repository", async () => {
+      await commitFiles(provider, repo, { "a.verse": "one\n" }, "baseline");
+      await createPersonalBranch();
+      await refresh(provider);
+      const added = repo.writeFile("sub/new.verse", "new\n");
+      fs.symlinkSync(repo.filePath("sub"), repo.filePath("link"), "junction");
+
+      await revertWith(repo.filePath("link/new.verse"), [
+        { type: LoreChangeType.ADD, path: "link/new.verse" },
+      ]);
+
+      expect(fs.existsSync(added)).toBe(false);
+    });
+
+    it("touches nothing when one of several paths is refused", async () => {
+      await commitFiles(provider, repo, { "a.verse": "one\n" }, "baseline");
+      await createPersonalBranch();
+      const added = repo.writeFile("b.verse", "two\n");
+      fs.writeFileSync(path.join(outside, "victim"), "keep\n");
+      fs.symlinkSync(outside, repo.filePath("link"), "junction");
+      await refresh(provider);
+      const revisionBefore = provider.status().syncedRevision?.hash;
+
+      await expect(
+        provider.revert([added, repo.filePath("link/victim")])
+      ).rejects.toThrow(/outside the repository/);
+
+      expect(fs.readFileSync(added, "utf8")).toBe("two\n");
+      expect(fs.readFileSync(path.join(outside, "victim"), "utf8")).toBe(
+        "keep\n"
+      );
+      await refresh(provider);
+      expect(provider.status().syncedRevision?.hash).toBe(revisionBefore);
+    });
+
+    it("refuses to restore a deleted path with parent segments", async () => {
+      await commitFiles(provider, repo, { "a.verse": "one\n" }, "baseline");
+      await createPersonalBranch();
+      await refresh(provider);
+      const victim = path.join(outside, "victim");
+      fs.writeFileSync(victim, "keep\n");
+      const relative = path
+        .relative(repo.root, victim)
+        .split(path.sep)
+        .join("/");
+
+      await expect(
+        provider.stageFileRevertInPersonalBranch(
+          path.join(repo.root, relative),
+          {
+            ...provider.status(),
+            untrackedChanges: [],
+            unstagedChanges: [{ type: LoreChangeType.DELETE, path: relative }],
+          },
+          provider.status().localRevision.hash
+        )
+      ).rejects.toThrow(/outside the repository/);
+      expect(fs.readFileSync(victim, "utf8")).toBe("keep\n");
+    });
+
+    it("touches nothing when only a move origin is refused", async () => {
+      await commitFiles(provider, repo, { "a.verse": "one\n" }, "baseline");
+      await createPersonalBranch();
+      const added = repo.writeFile("b.verse", "two\n");
+      fs.writeFileSync(path.join(outside, "victim"), "keep\n");
+      fs.symlinkSync(outside, repo.filePath("link"), "junction");
+      await refresh(provider);
+      // The library has no way to report a move from under a junction, so the origin
+      // is put into the state the revert reads its move origins from.
+      const state = provider.status();
+      (provider as any).latestState = {
+        ...state,
+        untrackedChanges: [
+          {
+            type: LoreChangeType.MOVE,
+            path: "b.verse",
+            fromPath: "link/victim",
+          },
+        ],
+      };
+
+      await expect(provider.revert([added])).rejects.toThrow(
+        /outside the repository/
+      );
+
+      expect(fs.readFileSync(added, "utf8")).toBe("two\n");
+      expect(fs.readFileSync(path.join(outside, "victim"), "utf8")).toBe(
+        "keep\n"
+      );
+    });
+
+    it("removes a directory symlink reported with a trailing slash, not its target", async () => {
+      await commitFiles(provider, repo, { "a.verse": "one\n" }, "baseline");
+      await createPersonalBranch();
+      await refresh(provider);
+      const kept = repo.writeFile("sub/keep.verse", "keep\n");
+      fs.symlinkSync(repo.filePath("sub"), repo.filePath("link"), "junction");
+
+      await revertWith(path.join(repo.root, "link/"), [
+        { type: LoreChangeType.ADD, path: "link/" },
+      ]);
+
+      expect(fs.existsSync(repo.filePath("link"))).toBe(false);
+      expect(fs.readFileSync(kept, "utf8")).toBe("keep\n");
+    });
+
+    it("refuses to revert a path outside the repository", async () => {
+      await commitFiles(provider, repo, { "a.verse": "one\n" }, "baseline");
+      const victim = path.join(outside, "victim");
+      fs.writeFileSync(victim, "keep\n");
+
+      await expect(provider.revert([victim])).rejects.toThrow(
+        /outside the repository/
+      );
+      expect(fs.readFileSync(victim, "utf8")).toBe("keep\n");
     });
   });
 });
