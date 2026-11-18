@@ -279,6 +279,7 @@ export class LoreSourceControl implements vscode.Disposable {
     });
 
     this.loreProvider.onLoreCommitHistoryChanged((history) => {
+      this.refreshStatusBar();
       if (history) {
         this.loreCommitHistoryProvider.emitCommitHistoryChanged(history, this);
         this.loreAssetHistoryProvider.emitCommitHistoryChanged(history, this);
@@ -836,7 +837,6 @@ export class LoreSourceControl implements vscode.Disposable {
   async tryRefreshHistory(args?: HistoryArgs): Promise<void> {
     try {
       await this.loreProvider.history(args);
-      this.refreshStatusBar();
     } catch (ex) {
       vscode.window.showErrorMessage(
         "Failed to refresh history: " + errorMessage(ex)
