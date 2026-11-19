@@ -15,9 +15,6 @@ concurrency:
 
 jobs:
   check:
-    # Exempt by the authenticated PR author: commit author names and emails are
-    # set by the committer, so matching "[bot]" in them is trivially spoofable.
-    if: github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
     permissions:
       contents: read # Read commit history to validate sign-offs
@@ -30,6 +27,7 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_OPENER: ${{ github.event.pull_request.user.login }}
           DCO_DOC: ${{ github.server_url }}/${{ github.repository }}/blob/${{ github.event.pull_request.base.ref }}/CONTRIBUTING.md#dco-sign-off
         run: |
           set -euo pipefail
@@ -51,6 +49,13 @@ jobs:
               < <(git show -s --format='%h%x1f%an%x1f%ae%x1f%s%x1f%B' "$sha") || true
 
             expected="${author_name} <${author_email}>"
+            # Dependabot signs off with a different email from the one it authors with.
+            # Commit author fields are set by whoever commits, so only accept that
+            # sign-off on pull requests GitHub says Dependabot opened.
+            if [ "$PR_OPENER" = 'dependabot[bot]' ] &&
+              [ "$expected" = 'dependabot[bot] <49699333+dependabot[bot]@users.noreply.github.com>' ]; then
+              expected='dependabot[bot] <support@github.com>'
+            fi
             matched=0
             present=0
             while IFS= read -r line; do
@@ -82,7 +87,8 @@ jobs:
             echo ""
             echo "Verifies every commit in this PR carries a \`Signed-off-by\` line"
             echo "matching its author, certifying the [Developer Certificate of Origin]($DCO_DOC)."
-            echo "Merge commits and pull requests opened by Dependabot are exempt."
+            echo "Merge commits are exempt. On pull requests opened by Dependabot, its commits"
+            echo "must carry its \`dependabot[bot] <support@github.com>\` sign-off."
             echo ""
             echo "Passed: $pass · Failed: $fail"
           } >> "$GITHUB_STEP_SUMMARY"
