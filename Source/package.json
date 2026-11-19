@@ -275,7 +275,10 @@
         "command": "extension.lore-vs-code.refresh-branches",
         "title": "%lore-vs-code.commands.refresh-branches%",
         "category": "Lore",
-        "icon": "$(refresh)"
+        "icon": {
+          "light": "resources/icons/light/refresh.svg",
+          "dark": "resources/icons/dark/refresh.svg"
+        }
       },
       {
         "command": "extension.lore-vs-code.branch-filter.local.on",
@@ -628,7 +631,10 @@
       {
         "id": "lore-vs-code/branches/filter",
         "label": "%lore-vs-code.submenus.branch-filter%",
-        "icon": "$(filter)"
+        "icon": {
+          "light": "resources/icons/light/filter.svg",
+          "dark": "resources/icons/dark/filter.svg"
+        }
       }
     ],
     "colors": [

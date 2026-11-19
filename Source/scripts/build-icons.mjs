@@ -27,10 +27,12 @@ const ICONS = {
   check: "check.svg",
   diff: "circle-line-right-down-circle-line-to-left-up.svg",
   "file-audit": "file-code.svg",
+  filter: "funnel.svg",
   "go-to-file": "file-magnifier.svg",
   leftright: "arrow-right-arrow-left-horizontal.svg",
   minus: "minus.svg",
   plus: "plus.svg",
+  refresh: "arrow-rotate-right.svg",
   revert: "arrow-turn-up-left.svg",
   trash: "trash.svg",
 };
