@@ -30,9 +30,8 @@ pnpm compile   # TypeScript type check and build
 ```
 
 Each pull request runs two checks. **CI** runs ESLint, Prettier and the TypeScript check, then runs
-the tests, checks the bundled licenses and packages the extension on Windows (x64), Linux (x64 and
-ARM64) and macOS (Apple Silicon). The packaged `.vsix` files are attached to the run. **DCO**
-checks the sign-off on every commit.
+the tests and checks the bundled licenses on Linux (x64). **DCO** checks the sign-off on every
+commit.
 
 ## Before you code
 

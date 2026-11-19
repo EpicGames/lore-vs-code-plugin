@@ -1,21 +1,18 @@
 # SPDX-FileCopyrightText: 2026 Epic Games, Inc.
 # SPDX-License-Identifier: MIT
 
-# Lints, tests and packages the extension on GitHub-hosted runners. This workflow needs no
-# secrets: every dependency, including the native @lore-vcs/sdk, comes from the public npm
-# registry.
+# Lints and tests pull requests on GitHub-hosted runners. This workflow needs no secrets: every
+# dependency, including the native @lore-vcs/sdk, comes from the public npm registry.
 name: CI
 
 on:
   pull_request:
     types: [opened, synchronize, reopened]
-  push:
-    branches: [main]
 
 permissions: {}
 
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:
@@ -63,21 +60,13 @@ jobs:
       - name: TypeScript
         run: pnpm -C Source exec tsc -p ./ --noEmit
 
-  # The native @lore-vcs/sdk ships a binary per platform, and the tests load it, so the tests
-  # run on each platform the extension is built for.
-  build:
-    name: build (${{ matrix.target }})
-    runs-on: ${{ matrix.os }}
+  # Builds and multi-platform checks run in the internal Lore CI once a PR is imported, so only
+  # Linux x64 runs here, as in the Lore repository's own PR validation.
+  test:
+    name: test (linux-x64)
+    runs-on: ubuntu-latest
     permissions:
-      contents: read # Check out the source to build it
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: ubuntu-latest, target: linux-x64 }
-          - { os: ubuntu-24.04-arm, target: linux-arm64 }
-          - { os: macos-latest, target: darwin-arm64 }
-          - { os: windows-latest, target: win32-x64 }
+      contents: read # Check out the source to test it
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -101,13 +90,3 @@ jobs:
 
       - name: Check bundled third-party licenses
         run: pnpm licenses:check
-
-      - name: Package
-        run: pnpm package --target ${{ matrix.target }}
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: lore-vs-code-plugin-${{ matrix.target }}
-          path: Source/*.vsix
-          if-no-files-found: error
-          retention-days: 14
