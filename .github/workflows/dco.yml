@@ -15,6 +15,9 @@ concurrency:
 
 jobs:
   check:
+    # Exempt by the authenticated PR author: commit author names and emails are
+    # set by the committer, so matching "[bot]" in them is trivially spoofable.
+    if: github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
     permissions:
       contents: read # Read commit history to validate sign-offs
@@ -40,22 +43,12 @@ jobs:
           fi
 
           pass=0
-          skip=0
           fail=0
           failures=""
 
           for sha in $commits; do
             IFS=$'\x1f' read -r -d '' short author_name author_email subject body \
               < <(git show -s --format='%h%x1f%an%x1f%ae%x1f%s%x1f%B' "$sha") || true
-
-            # Bots (dependabot[bot], github-actions[bot], ...) don't sign off.
-            case "$author_name|$author_email" in
-              *'[bot]|'* | *'[bot]@users.noreply.github.com')
-                skip=$((skip + 1))
-                echo "skip (bot): $short $subject"
-                continue
-                ;;
-            esac
 
             expected="${author_name} <${author_email}>"
             matched=0
@@ -89,9 +82,9 @@ jobs:
             echo ""
             echo "Verifies every commit in this PR carries a \`Signed-off-by\` line"
             echo "matching its author, certifying the [Developer Certificate of Origin]($DCO_DOC)."
-            echo "Merge commits and bot authors are exempt."
+            echo "Merge commits and pull requests opened by Dependabot are exempt."
             echo ""
-            echo "Passed: $pass · Skipped (bots): $skip · Failed: $fail"
+            echo "Passed: $pass · Failed: $fail"
           } >> "$GITHUB_STEP_SUMMARY"
 
           if [ "$fail" -gt 0 ]; then
