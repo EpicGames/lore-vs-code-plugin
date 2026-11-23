@@ -25,6 +25,7 @@ const ICONS_DIR = path.join(SOURCE_DIR, "resources", "icons");
 // Output name (referenced from package.json) -> EDS icon file.
 const ICONS = {
   check: "check.svg",
+  copy: "stacked-squares.svg",
   diff: "circle-line-right-down-circle-line-to-left-up.svg",
   "file-audit": "file-code.svg",
   filter: "funnel.svg",

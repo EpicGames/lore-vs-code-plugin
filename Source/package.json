@@ -256,6 +256,15 @@
         "category": "Lore"
       },
       {
+        "command": "extension.lore-vs-code.copy-branch-name",
+        "title": "%lore-vs-code.commands.copy-branch-name%",
+        "category": "Lore",
+        "icon": {
+          "light": "resources/icons/light/copy.svg",
+          "dark": "resources/icons/dark/copy.svg"
+        }
+      },
+      {
         "command": "extension.lore-vs-code.switch-branch",
         "title": "%lore-vs-code.commands.switch-branch%",
         "enablement": "!lore.OperationInProgress && lore.EnableBranchSwitch",
@@ -542,6 +551,11 @@
           "when": "viewItem == loreRevisionFile.auditable && lore.EnableRevisionDiff"
         },
         {
+          "command": "extension.lore-vs-code.copy-branch-name",
+          "group": "inline@0",
+          "when": "view == lore-vs-code.views.branches && viewItem =~ /^loreBranch/"
+        },
+        {
           "command": "extension.lore-vs-code.switch-branch",
           "group": "inline@1",
           "when": "view == lore-vs-code.views.branches && viewItem == loreBranch && lore.EnableBranchSwitch"
@@ -612,6 +626,10 @@
         },
         {
           "command": "extension.lore-vs-code.revert-all-group",
+          "when": "false"
+        },
+        {
+          "command": "extension.lore-vs-code.copy-branch-name",
           "when": "false"
         }
       ],

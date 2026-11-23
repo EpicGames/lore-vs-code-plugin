@@ -30,6 +30,7 @@
   "lore-vs-code.views.branches": "Branches",
   "lore-vs-code.views.branchDiff": "Branch Diff",
   "lore-vs-code.commands.branch-diff": "Compare active branch to this branch",
+  "lore-vs-code.commands.copy-branch-name": "Copy branch name",
   "lore-vs-code.commands.switch-branch": "Switch to branch",
   "lore-vs-code.commands.create-branch": "Create branch",
   "lore-vs-code.commands.refresh-branches": "Refresh branches",

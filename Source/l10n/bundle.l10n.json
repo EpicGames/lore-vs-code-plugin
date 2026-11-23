@@ -40,6 +40,7 @@
 	"Are you sure you want to revert the selected changes?": "Are you sure you want to revert the selected changes?",
 	"…and {0} more": "…and {0} more",
 	"Revert": "Revert",
+	"Copied {0}": "Copied {0}",
 	"Not committed": "Not committed",
 	"Older than the audited history": "Older than the audited history",
 	"History obliterated": "History obliterated",

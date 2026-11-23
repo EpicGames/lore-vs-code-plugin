@@ -572,6 +572,19 @@ const loreVSCodeCommands: LoreVSCodeCommand[] = [
       }))
   ),
   {
+    name: "extension.lore-vs-code.copy-branch-name",
+    fn: async (treeItem?: LoreBranchListTreeItem) => {
+      if (!treeItem?.branch) {
+        return;
+      }
+      await vscode.env.clipboard.writeText(treeItem.branch.name);
+      vscode.window.setStatusBarMessage(
+        vscode.l10n.t("Copied {0}", treeItem.branch.name),
+        3000
+      );
+    },
+  },
+  {
     name: "extension.lore-vs-code.switch-branch",
     fn: async (treeItem?: LoreBranchListTreeItem) => {
       if (!treeItem?.branch || treeItem.isActiveBranch) {

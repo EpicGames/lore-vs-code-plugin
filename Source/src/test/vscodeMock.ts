@@ -93,7 +93,10 @@ export const l10n = {
     s.replace(/\{(\d+)\}/g, (_, i) => String(args[Number(i)] ?? "")),
 };
 
-export const env = { language: "en" };
+export const env = {
+  language: "en",
+  clipboard: { writeText: async (_text: string) => {} },
+};
 
 export function createNullLogger() {
   const noop = () => {};
@@ -112,6 +115,9 @@ export function createNullLogger() {
 export const window = {
   state: { focused: true },
   showErrorMessage: async () => undefined,
+  setStatusBarMessage: (_text: string, _timeout?: number) => ({
+    dispose: () => {},
+  }),
   showInformationMessage: async () => undefined,
   createOutputChannel: () => createNullLogger(),
   withProgress: (
