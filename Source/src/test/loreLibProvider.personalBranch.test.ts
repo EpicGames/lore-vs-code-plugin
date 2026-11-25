@@ -337,6 +337,23 @@ describe("personal branch status", () => {
       expect(changeCount()).toBe(0);
     });
 
+    it("restores the origin's content when the moved file was edited", async () => {
+      await commitFiles(provider, repo, { "a.verse": "one\n" }, "baseline");
+      await createPersonalBranch();
+      await moveFile(repo, "a.verse", "b.verse", { staged: true });
+      await provider.commit("move a to b on personal");
+      await commitFiles(provider, repo, { "b.verse": "two\n" }, "edit b");
+      fs.writeFileSync(repo.filePath("b.verse"), "three\n");
+      await refresh(provider);
+
+      await provider.revert([repo.filePath("b.verse")]);
+      await refresh(provider);
+
+      expect(fs.existsSync(repo.filePath("b.verse"))).toBe(false);
+      expect(fs.readFileSync(repo.filePath("a.verse"), "utf8")).toBe("one\n");
+      expect(changeCount()).toBe(0);
+    });
+
     // A copy left its origin alone, so reverting it must not write over that file.
     it("leaves the origin untouched when reverting a copy", async () => {
       await commitFiles(provider, repo, { "a.verse": "one\n" }, "baseline");

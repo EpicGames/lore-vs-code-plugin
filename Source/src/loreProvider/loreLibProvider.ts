@@ -60,6 +60,7 @@ import { rmdirSync, unlink } from "../util/fsPromise";
 import {
   lstatSync,
   realpathSync,
+  renameSync,
   rmdirSync as rmdirLinkSync,
   unlinkSync,
 } from "fs";
@@ -192,6 +193,11 @@ export class LoreLibProvider extends LoreProviderBase {
   private cachedBranchDiffStagedRevision: string | null = null;
   private cachedBranchDiffBranchId: string | null = null;
   private cachedBranchDiffTimestamp = 0;
+  /**
+   * The status Lore reported for the working tree, before a personal branch's diff is
+   * merged into it. Only this tells a local change from one committed on the branch.
+   */
+  private latestLocalState: LoreRepositoryState | null = null;
 
   constructor(
     repoRootPath: string,
@@ -637,6 +643,7 @@ export class LoreLibProvider extends LoreProviderBase {
         newState.localRevision.hash
       );
 
+      this.latestLocalState = newState;
       if (newState.branchCategory === "personal") {
         const { added, modified, deleted } = await this.getOrFetchBranchDiff(
           newState.localRevision.hash,
@@ -960,7 +967,7 @@ export class LoreLibProvider extends LoreProviderBase {
     filePath: string,
     initialStatus: LoreRepositoryState,
     branchPoint: string
-  ) {
+  ): Promise<boolean> {
     this.logger.debug("stageFileRevertInPersonalBranch", filePath);
     const findChange = (changes: LoreChange[]) =>
       changes.find(
@@ -976,22 +983,63 @@ export class LoreLibProvider extends LoreProviderBase {
     // destination is the whole of its revert.
     if (change?.type === LoreChangeType.MOVE && change.fromPath) {
       const originPath = path.join(this.repoRootPath, change.fromPath);
-      this.logger.debug("reverting move, restoring origin", originPath);
+      const isLocalMove = this.latestLocalState?.unstagedChanges.some(
+        (local) =>
+          local.type === LoreChangeType.MOVE &&
+          path.join(this.repoRootPath, local.path) === filePath
+      );
+      if (isLocalMove) {
+        this.logger.debug("resetting local move", originPath);
+        await this.resetFiles([filePath, originPath]);
+        return false;
+      }
+      // Staged as a move back rather than as an add of the origin and a delete of the
+      // destination: Lore reports the origin restored that way as modified against the
+      // branch point, although its content is the same.
+      this.logger.debug("moving back to origin", originPath);
+      renameSync(
+        this.assertWorkingTreePath(filePath),
+        this.assertWorkingTreePath(originPath)
+      );
+      await this.callLoreLib(
+        "fileStageMove",
+        () =>
+          lore
+            .fileStageMove(this.globalArgs(), {
+              fromPath: filePath,
+              toPath: originPath,
+            })
+            .asyncIter(),
+        [LoreEventTag.FILE_STAGE_FILE, LoreEventTag.FILE_STAGE_END]
+      );
+      // The file may have been edited after the move.
       await this.restoreFileFromRevision(originPath, branchPoint);
-      await this.deleteWorkingTreePath(filePath);
-      await this.stage([originPath, filePath]);
-      return;
+      await this.stage([originPath]);
+      return true;
     }
 
     if (added) {
       this.logger.debug("deleting added file", filePath);
       await this.deleteWorkingTreePath(filePath);
       await this.stage([filePath]);
+      return true;
     } else if (deletedOrModified) {
       this.logger.debug("restoring modifed or deleted file", filePath);
       await this.restoreFileFromRevision(filePath, branchPoint);
       await this.stage([filePath]);
+      return true;
     }
+    return false;
+  }
+
+  private async resetFiles(paths: string[], options?: ExecLoreOptions) {
+    return this.callLoreLib(
+      "fileReset",
+      () =>
+        lore.fileReset(this.globalArgs(), { paths, purge: true }).asyncIter(),
+      [LoreEventTag.FILE_RESET_FILE, LoreEventTag.FILE_RESET_END],
+      options
+    );
   }
 
   /**
@@ -1058,14 +1106,22 @@ export class LoreLibProvider extends LoreProviderBase {
         );
       }
       try {
+        let staged = false;
         for (const path of paths) {
-          await this.stageFileRevertInPersonalBranch(
-            path,
-            initialStatus,
-            branchPoint
-          );
+          if (
+            await this.stageFileRevertInPersonalBranch(
+              path,
+              initialStatus,
+              branchPoint
+            )
+          ) {
+            staged = true;
+          }
         }
-        await this.commitInternal("[revert]");
+        // A revert of local changes only leaves nothing to commit.
+        if (staged) {
+          await this.commitInternal("[revert]");
+        }
       } catch (e) {
         this.logger.error("Revert");
         throw e;
@@ -1085,15 +1141,7 @@ export class LoreLibProvider extends LoreProviderBase {
       // still the current one.
       const resetPaths = this.withMoveOrigins(paths);
       await this.unstage(paths, options);
-      const revertRes = await this.callLoreLib(
-        "fileReset",
-        () =>
-          lore
-            .fileReset(this.globalArgs(), { paths: resetPaths, purge: true })
-            .asyncIter(),
-        [LoreEventTag.FILE_RESET_FILE, LoreEventTag.FILE_RESET_END],
-        options
-      );
+      const revertRes = await this.resetFiles(resetPaths, options);
       this.logger.debug("revert end", revertRes);
     }
     return true;
