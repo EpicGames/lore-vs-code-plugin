@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+## [0.14.4] - 2026-11-27
+
 ### Fixed
 
 - The Marketplace page shows the extension's description and command names instead of
