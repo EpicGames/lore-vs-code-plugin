@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Changed
+
+- The extension is now listed as "Lore Version Control System" in VS Code and on the
+  Marketplace.
+
 ## [0.14.2] - 2026-11-27
 
 ### Added

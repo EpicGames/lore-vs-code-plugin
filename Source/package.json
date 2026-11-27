@@ -1,6 +1,6 @@
 {
   "name": "lore-vs-code-plugin",
-  "displayName": "Lore",
+  "displayName": "Lore Version Control System",
   "description": "%lore-vs-code.description%",
   "version": "0.14.3-nightly",
   "publisher": "epicgames",
