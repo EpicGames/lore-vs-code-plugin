@@ -55,6 +55,9 @@ defines when one is required.
 - Add the English text of new or changed user-facing strings to `Source/package.nls.json`
   (commands, views and settings) or `Source/l10n/bundle.l10n.json` (messages shown while the
   extension runs). Translations can follow in a later pull request.
+- Name `Source/package.nls.json` keys with letters, digits and dots only, such as
+  `loreVsCode.commands.stageAll`. `vsce` leaves a `%key%` placeholder with a hyphen unresolved, and
+  the Marketplace then shows the placeholder instead of the text.
 
 ## Translations
 
