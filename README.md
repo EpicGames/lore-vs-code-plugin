@@ -7,7 +7,10 @@ TypeScript and uses [lore-js](https://github.com/EpicGames/lore-js), the Lore SD
 (`@lore-vcs/sdk`), which includes the native Lore library. It runs on Windows (x64), macOS (Apple
 silicon), and Linux (x64 or Arm64).
 
-To install and use the extension, see [Source/README.md](Source/README.md). To learn about Lore itself, see the
+Install the extension from the
+[Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=EpicGames.lore-vs-code-plugin),
+or search for **Lore Version Control System** in the Extensions view in VS Code. To get started
+with it, see [Source/README.md](Source/README.md). To learn about Lore itself, see the
 [Lore documentation](https://epicgames.github.io/lore/).
 
 ## Quick start

@@ -6,13 +6,13 @@ browse history and work with branches, without leaving the editor.
 
 ## Getting started
 
-1. Install the extension from the Extensions view. It requires VS Code 1.101 or later. The Lore
-   library it uses is included.
-2. Open a folder that is part of a Lore repository. The extension activates when it finds the
+The extension requires VS Code 1.101 or later. The Lore library it uses is included.
+
+1. Open a folder that is part of a Lore repository. The extension activates when it finds the
    repository's `.lore` directory in the folder or a parent folder. If you don't have a
    repository yet, clone one with the [Lore](https://lore.org/) client.
-3. Sign in to Lore when asked, or run **Lore: Authenticate** from the Command Palette.
-4. Open the Source Control view to see your changes.
+2. Sign in to Lore when asked, or run **Lore: Authenticate** from the Command Palette.
+3. Open the Source Control view to see your changes.
 
 Settings are under **Settings > Extensions > Lore**.
 
