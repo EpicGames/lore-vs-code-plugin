@@ -303,23 +303,4 @@ describe("login errors in audit calls", () => {
 
     expect(handleLoginError).not.toHaveBeenCalled();
   });
-
-  it("still retries when only a non-fatal error event came before the login error", async () => {
-    const errorEvent = {
-      tag: LoreEventTag.ERROR,
-      data: { errorCode: 1, message: "non-fatal", traceLocations: [] },
-    };
-    const fileAudit = vi
-      .spyOn(lore, "fileAudit")
-      .mockImplementationOnce(() => sdkCall([errorEvent], true))
-      .mockImplementationOnce(() => sdkCall([auditEvent(1)], false));
-
-    const lines: number[] = [];
-    await provider.fileAudit("/f", "rev", (range) =>
-      lines.push(range.lineFirst)
-    );
-
-    expect(fileAudit).toHaveBeenCalledTimes(2);
-    expect(lines).toEqual([1]);
-  });
 });

@@ -67,13 +67,9 @@ import {
 import { toRepoRelativeUriPath } from "../util/util";
 import { lore, LoreError } from "@lore-vcs/sdk";
 import { LoreEventTag, LoreLogLevel } from "@lore-vcs/sdk/types/enums";
-import {
-  LoreBranchInfoEventData,
-  LoreErrorEventData,
-  LoreEvent,
-} from "@lore-vcs/sdk/types/events";
+import { LoreBranchInfoEventData, LoreEvent } from "@lore-vcs/sdk/types/events";
 import { LoreRevisionHistoryArgs } from "@lore-vcs/sdk/types/args";
-import { LoreLogConfig } from "@lore-vcs/sdk/types";
+import { LoreErrorDetail, LoreLogConfig } from "@lore-vcs/sdk/types";
 
 const DOT_LOREIGNORE = ".loreignore";
 // Legacy name, read by Lore when .loreignore is absent.
@@ -356,8 +352,6 @@ export class LoreLibProvider extends LoreProviderBase {
    * Without `handleLoginErrors` the error is just thrown: each relogin attempt counts
    * towards {@link MAX_LOGIN_FAILURE_COUNT}, so a burst of parallel lookups failing
    * together would otherwise disable every Lore call in one go.
-   *
-   * Non-fatal ERROR events are logged rather than passed on.
    */
   private async callLoreLibInBackground(
     opName: string,
@@ -381,8 +375,6 @@ export class LoreLibProvider extends LoreProviderBase {
       for await (const event of callFn()) {
         if (event.tag === LoreEventTag.LOG) {
           logLoreLibEvent(event, this.logger);
-        } else if (event.tag === LoreEventTag.ERROR) {
-          this.logger.debug(`${opName} error event`, event.data);
         } else if (
           event.tag !== LoreEventTag.COMPLETE &&
           event.tag !== LoreEventTag.END
@@ -1801,8 +1793,8 @@ export class LoreLibProvider extends LoreProviderBase {
   async subscribeToNotifications(): Promise<void> {
     this.logger.debug("subscribeToNotifications");
 
-    let error: LoreErrorEventData | null = null;
-    let status: number = 0;
+    let status = 0;
+    let error: LoreErrorDetail | undefined;
     const iterable = lore
       .notificationSubscribe(this.globalArgs(), {})
       .asyncIter();
@@ -1851,18 +1843,15 @@ export class LoreLibProvider extends LoreProviderBase {
         } else {
           this.patchCachedBranchLatest(event.data.branch, event.data.revision);
         }
-      } else if (event.tag === LoreEventTag.ERROR) {
-        // Store error event for later throwing.
-        // We want to process the rest of the events even if encountering an error event.
-        error = event.data;
       } else if (event.tag === LoreEventTag.COMPLETE) {
         status = event.data.status;
+        error = event.data.error;
       } else if (event.tag === LoreEventTag.LOG) {
         this.logger.trace("subscribeToNotifications log", event.data);
       }
     }
-    if (status !== 0 || error) {
-      throw new Error(error?.errorInner || "notificationSubscribe failed");
+    if (status !== 0) {
+      throw new Error(error?.message || "notificationSubscribe failed");
     }
     this.logger.debug("subscribeToNotifications end");
   }
