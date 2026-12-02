@@ -1592,6 +1592,7 @@ export class LoreLibProvider extends LoreProviderBase {
       ? path.join(relativePath)
       : path.join(this.repoRootPath, relativePath);
     const hasNoHistoryYet =
+      isInMetadataDirectory(path.relative(this.repoRootPath, absolutePath)) ||
       this.latestState?.untrackedChanges.find(
         (change) => path.join(this.repoRootPath, change.path) === absolutePath
       ) ||

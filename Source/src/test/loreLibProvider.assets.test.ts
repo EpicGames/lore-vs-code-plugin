@@ -8,6 +8,7 @@ import { LoreLibProvider } from "../loreProvider/loreLibProvider";
 import { makeOfflineRepo, OfflineRepo } from "./fixtures/offlineRepo";
 import { LoreChangeType } from "../loreProvider/loreProvider";
 import { commitFiles, createProvider, moveFile, refresh } from "./helpers";
+import { resolveLoreDirName } from "../util/loreDir";
 
 const OFFLINE = { preferOffline: true } as const;
 
@@ -46,6 +47,15 @@ describe("asset and revision queries", () => {
     await refresh(provider);
     const file = repo.writeFile("untracked.verse", "x\n");
     await refresh(provider);
+
+    expect(await provider.assetHistory(file, OFFLINE)).toEqual([]);
+  });
+
+  it("returns an empty history for a file in the metadata directory", async () => {
+    await commitFiles(provider, repo, { "a.verse": "1\n" }, "c1");
+    const file = repo.filePath(
+      path.join(resolveLoreDirName(repo.root), "config.toml")
+    );
 
     expect(await provider.assetHistory(file, OFFLINE)).toEqual([]);
   });
