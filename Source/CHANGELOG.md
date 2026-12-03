@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Changed
+
+- Updated the bundled Lore library (`@lore-vcs/sdk`) to 0.15.0.
+
 ### Fixed
 
 - File History no longer shows an "invalid path" error for files in the `.lore` or `.urc`
