@@ -2,7 +2,7 @@
   "name": "lore-vs-code-plugin",
   "displayName": "Lore Version Control System",
   "description": "%loreVsCode.description%",
-  "version": "0.16.0-nightly",
+  "version": "0.16.1-nightly",
   "publisher": "epicgames",
   "author": {
     "name": "Epic Games, Inc."
