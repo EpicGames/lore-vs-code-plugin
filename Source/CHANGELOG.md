@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Changed
+
+- Updated the bundled Lore library (`@lore-vcs/sdk`) to 0.16.0.
+
 ## [0.15.0] - 2026-12-03
 
 ### Changed
